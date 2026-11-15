@@ -165,6 +165,29 @@ function brightenColor(color, amount) {
 function luma([red, green, blue]) {
     return (red * 0.2126 + green * 0.7152 + blue * 0.0722) / 255;
 }
+function mapSourceUV(u, v, rect, output, settings, rasterScale) {
+    if (settings.crtEmulation) {
+        if ((settings.bezelThickness ?? 0) > 0) {
+            const insetX = settings.bezelThickness / (output.width || rect.width);
+            const insetY = settings.bezelThickness / (output.height || rect.height);
+            u = (u - insetX) / Math.max(0.0001, 1 - 2 * insetX);
+            v = (v - insetY) / Math.max(0.0001, 1 - 2 * insetY);
+        }
+        if (settings.curvature > 0) {
+            let x = (u - .5) * 2 * (1 + settings.curvature * .1);
+            let y = (v - .5) * 2 * (1 + settings.curvature * .1);
+            x *= 1 + Math.pow(Math.abs(y) / 5, 2) * settings.curvature * 5;
+            y *= 1 + Math.pow(Math.abs(x) / 4, 2) * settings.curvature * 5;
+            u = x / 2 + .5;
+            v = y / 2 + .5;
+        }
+        if (u >= 0 && u <= 1 && v >= 0 && v <= 1 && (settings.breathing ?? 0) > 0) {
+            u = (u - .5) * rasterScale + .5;
+            v = (v - .5) * rasterScale + .5;
+        }
+    }
+    return { u, v };
+}
 // This estimates the full source raster without a canvas readback. A glyph covers
 // only a small fraction of its cell; treating it as the tab-color 22% coverage
 // makes a single bright character disproportionately drive HV breathing.
@@ -204,6 +227,7 @@ export function terminalAverageLuma(terminal, profile, frame) {
     return Math.min(1, Math.max(0, total / totalArea));
 }
 export class TerminalRenderer {
+    rasterScale = 1;
     sourceCanvas = document.createElement('canvas');
     compositedCanvas = document.createElement('canvas');
     scrollFromCanvas = document.createElement('canvas');
@@ -391,26 +415,10 @@ export class TerminalRenderer {
         const rect = output.getBoundingClientRect();
         if (!rect.width || !rect.height)
             return null;
-        let u = (clientX - rect.left) / rect.width;
-        let v = (clientY - rect.top) / rect.height;
-        if (settings.crtEmulation) {
-            if ((settings.bezelThickness ?? 0) > 0) {
-                const insetX = settings.bezelThickness / (output.width || rect.width);
-                const insetY = settings.bezelThickness / (output.height || rect.height);
-                u = (u - insetX) / Math.max(0.0001, 1 - 2 * insetX);
-                v = (v - insetY) / Math.max(0.0001, 1 - 2 * insetY);
-            }
-            if (settings.curvature > 0) {
-                let x = (u - .5) * 2 * (1 + settings.curvature * .1);
-                let y = (v - .5) * 2 * (1 + settings.curvature * .1);
-                x *= 1 + Math.pow(Math.abs(y) / 5, 2) * settings.curvature * 5;
-                y *= 1 + Math.pow(Math.abs(x) / 4, 2) * settings.curvature * 5;
-                u = x / 2 + .5;
-                v = y / 2 + .5;
-            }
-        }
+        const { u, v } = mapSourceUV((clientX - rect.left) / rect.width, (clientY - rect.top) / rect.height, rect, output, settings, this.rasterScale);
         return { x: u * this.sourceCanvas.width, y: v * this.sourceCanvas.height };
     }
+    setRasterScale(scale) { this.rasterScale = Number.isFinite(scale) && scale > 0 ? scale : 1; }
     setFocused(focused) {
         if (this.focused === focused)
             return;
@@ -461,24 +469,7 @@ export class TerminalRenderer {
         const rect = output.getBoundingClientRect();
         if (!rect.width || !rect.height)
             return null;
-        let u = (clientX - rect.left) / rect.width;
-        let v = (clientY - rect.top) / rect.height;
-        if (settings.crtEmulation) {
-            if ((settings.bezelThickness ?? 0) > 0) {
-                const insetX = settings.bezelThickness / (output.width || rect.width);
-                const insetY = settings.bezelThickness / (output.height || rect.height);
-                u = (u - insetX) / Math.max(0.0001, 1 - 2 * insetX);
-                v = (v - insetY) / Math.max(0.0001, 1 - 2 * insetY);
-            }
-            if (settings.curvature > 0) {
-                let x = (u - .5) * 2 * (1 + settings.curvature * .1);
-                let y = (v - .5) * 2 * (1 + settings.curvature * .1);
-                x *= 1 + Math.pow(Math.abs(y) / 5, 2) * settings.curvature * 5;
-                y *= 1 + Math.pow(Math.abs(x) / 4, 2) * settings.curvature * 5;
-                u = x / 2 + .5;
-                v = y / 2 + .5;
-            }
-        }
+        const { u, v } = mapSourceUV((clientX - rect.left) / rect.width, (clientY - rect.top) / rect.height, rect, output, settings, this.rasterScale);
         const cell = fontCellSize(settings.consoleFontSize, settings.consoleFont, undefined, settings.cellWidthAdjustment, settings.cellHeightAdjustment, settings.fallbackFont);
         const offset = terminalContentOffset(this.sourceCanvas.width, this.sourceCanvas.height, terminal.cols, terminal.rows, cell);
         return { col: Math.max(1, Math.min(terminal.cols, Math.floor((u * this.sourceCanvas.width - offset.x) / cell.width) + 1)), row: Math.max(1, Math.min(terminal.rows, Math.floor((v * this.sourceCanvas.height - offset.y) / cell.height) + 1)) };

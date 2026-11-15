@@ -110,6 +110,7 @@ export declare class CRTFilter {
     persistenceIntensityLocation: WebGLUniformLocation | null;
     beamModulationLocation: WebGLUniformLocation | null;
     breathingStrengthLocation: WebGLUniformLocation | null;
+    rasterScaleLocation: WebGLUniformLocation | null;
     lumaTextureLocation: WebGLUniformLocation | null;
     ambientGlassLightLocation: WebGLUniformLocation | null;
     bezelHighlightLocation: WebGLUniformLocation | null;
@@ -175,6 +176,10 @@ export declare class CRTFilter {
     private crtEffectMask;
     private persistenceActive;
     private hasSourceFrame;
+    private sourceLuma;
+    private readonly lumaReadback;
+    private pendingLumaReadback;
+    rasterScale: number;
     private channelSwitchStartedAt;
     private channelSwitchIncoming;
     private lumaProgram;
@@ -196,6 +201,8 @@ export declare class CRTFilter {
     ensureGlowFBO(width: number, height: number): boolean;
     blur(input: WebGLTexture, inputWidth: number, inputHeight: number, target: WebGLFramebuffer, targetWidth: number, targetHeight: number, directionX: number, directionY: number, threshold: number, spread: number): void;
     clearPersistence(): void;
+    private readSourceLuma;
+    private updateRasterScale;
     isValid(): boolean;
     startChannelSwitch(): void;
     joinChannelSwitch(): void;

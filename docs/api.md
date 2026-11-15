@@ -39,6 +39,7 @@ screen.dispose();
 - `VirtualScreenRenderer` owns an `OverlayCompositor` and optional `CRTFilter`.
 - `render()` accepts an `HTMLCanvasElement` source and ready `RenderSettings`.
 - `sourceChanged` informs the CRT pipeline whether its source frame changed.
+- `rasterScale` exposes the last rendered content expansion for input hit testing; it is `1` before a frame, with CRT disabled, or when WebGL is unavailable. Breathing responds to source luma one frame later so the shader and hit tests use the same scale without a same-frame GPU readback. The terminal renderer accepts the value through `setRasterScale()`.
 - `isValid()`, `restartBreathing()`, and `startChannelSwitch()` expose CRT lifecycle controls.
 
 `CRTFilter`, `CRTSettings`, `DEFAULT_CRT_SETTINGS`, `COLOR_PROFILES`, and built-in preset exports are also available from `core`. Treat `VirtualScreenRenderer` and `ScreenProfile` as the normal integration surface; use `CRTFilter` directly only when the facade cannot meet a host requirement.
@@ -64,6 +65,8 @@ type ScreenOverlay = {
 ## `terminal`
 
 `TerminalRenderer` binds an xterm `Terminal`, tracks dirty rows, and paints its source canvas. It is an optional source adapter, not part of the core render loop contract.
+
+Hosts that combine `VirtualScreenRenderer` with `TerminalRenderer` should copy `screen.rasterScale` to `terminalRenderer.setRasterScale()` after each rendered frame so terminal and overlay hit tests follow the visible breathing expansion.
 
 Smooth scrolling is explicit: `beginBufferScroll(fromViewportY, toViewportY)` animates a normal-buffer viewport, while `beginRegionScroll({ deltaRows, topRow, bottomRow })` animates a host-selected region in either buffer. SVS validates row bounds and animates the supplied operation; it does not infer scrolling from screen contents. `cancelScroll()`, `consumeScrollStart()`, and `isScrollAnimating` expose lifecycle state.
 

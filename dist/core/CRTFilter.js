@@ -128,6 +128,7 @@ export class CRTFilter {
     persistenceIntensityLocation;
     beamModulationLocation;
     breathingStrengthLocation;
+    rasterScaleLocation;
     lumaTextureLocation;
     ambientGlassLightLocation;
     bezelHighlightLocation;
@@ -195,6 +196,10 @@ export class CRTFilter {
     crtEffectMask = Number.NaN;
     persistenceActive = false;
     hasSourceFrame = false;
+    sourceLuma = 0;
+    lumaReadback = new Uint8Array(4);
+    pendingLumaReadback = false;
+    rasterScale = 1;
     channelSwitchStartedAt = 0;
     channelSwitchIncoming = false;
     lumaProgram = null;
@@ -238,6 +243,7 @@ export class CRTFilter {
             this.persistenceIntensityLocation = null;
             this.beamModulationLocation = null;
             this.breathingStrengthLocation = null;
+            this.rasterScaleLocation = null;
             this.lumaTextureLocation = null;
             this.ambientGlassLightLocation = null;
             this.bezelHighlightLocation = null;
@@ -291,6 +297,7 @@ export class CRTFilter {
         this.persistenceIntensityLocation = null;
         this.beamModulationLocation = null;
         this.breathingStrengthLocation = null;
+        this.rasterScaleLocation = null;
         this.lumaTextureLocation = null;
         this.ambientGlassLightLocation = null;
         this.bezelHighlightLocation = null;
@@ -389,6 +396,7 @@ export class CRTFilter {
         this.persistenceIntensityLocation = gl.getUniformLocation(program, 'u_persistenceIntensity');
         this.beamModulationLocation = gl.getUniformLocation(program, 'u_beamModulation');
         this.breathingStrengthLocation = gl.getUniformLocation(program, 'u_breathingStrength');
+        this.rasterScaleLocation = gl.getUniformLocation(program, 'u_rasterScale');
         this.lumaTextureLocation = gl.getUniformLocation(program, 'u_lumaTexture');
         this.ambientGlassLightLocation = gl.getUniformLocation(program, 'u_ambientGlassLight');
         this.bezelHighlightLocation = gl.getUniformLocation(program, 'u_bezelHighlight');
@@ -518,6 +526,7 @@ export class CRTFilter {
             uniform float u_persistenceIntensity;
             uniform float u_beamModulation;
             uniform float u_breathingStrength;
+            uniform float u_rasterScale;
             uniform sampler2D u_lumaTexture;
             uniform float u_ambientGlassLight;
             uniform float u_bezelHighlight;
@@ -787,11 +796,8 @@ export class CRTFilter {
                 // In dark/resting state: narrow black margin inside the bezel (~1.3%)
                 // In peak bright state: raster expands outward and creeps 1-2px under the static bezel
                 vec2 rasterUV = curvedUV;
-                float breathingScale = (0.004 + texture2D(u_lumaTexture, vec2(0.5)).r * 0.038) * 1.2 * u_breathingStrength;
-                if (breathingScale > 0.0) {
-                    float baseMargin = 0.015;
-                    float rasterScale = 1.0 + (baseMargin * 2.0) - breathingScale;
-                    rasterUV = (curvedUV - 0.5) * rasterScale + 0.5;
+                if (u_breathingStrength > 0.0) {
+                    rasterUV = (curvedUV - 0.5) * u_rasterScale + 0.5;
                 }
 
                 #if ENABLE_IMPERFECT_SIGNAL
@@ -1354,6 +1360,26 @@ export class CRTFilter {
         gl.clear(gl.COLOR_BUFFER_BIT);
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     }
+    readSourceLuma() {
+        const gl = this.gl;
+        if (!gl || !this.lumaFbo)
+            return false;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.lumaFbo);
+        try {
+            gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, this.lumaReadback);
+        }
+        finally {
+            gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        }
+        this.sourceLuma = this.lumaReadback[0] / 255;
+        return true;
+    }
+    updateRasterScale(settings) {
+        const breathing = settings.crtEmulation ? settings.breathing || 0 : 0;
+        if (breathing > 0 && this.pendingLumaReadback && this.readSourceLuma())
+            this.pendingLumaReadback = false;
+        this.rasterScale = breathing > 0 ? 1.03 - breathingExpansion(this.sourceLuma, breathing) : 1;
+    }
     isValid() {
         return !!(this.gl && this.program && this.buffer && this.texture);
     }
@@ -1431,11 +1457,15 @@ export class CRTFilter {
         this.bloomTexB = null;
         this.glowTexA = null;
         this.glowTexB = null;
+        this.sourceLuma = 0;
+        this.pendingLumaReadback = false;
+        this.rasterScale = 1;
     }
     render(sourceCanvas, settings, sourceChanged = true) {
         if (!this.gl || !this.buffer || !this.texture || !this.previousTexture)
             return;
         const gl = this.gl;
+        this.updateRasterScale(settings);
         // 1. Ping-pong the source textures so the accumulation pass can compare
         // the just-rendered terminal frame with the previous one.
         const sourceChangedWithPrevious = sourceChanged && this.hasSourceFrame;
@@ -1469,10 +1499,12 @@ export class CRTFilter {
                 const nextLumaFbo = this.previousLumaFbo;
                 this.previousLumaFbo = this.lumaFbo;
                 this.lumaFbo = nextLumaFbo;
+                this.pendingLumaReadback = true;
             }
         }
         this.setSourceSampling(settings.pixelSmoothing !== false);
         if (!settings.crtEmulation) {
+            this.rasterScale = 1;
             if (this.persistenceActive)
                 this.clearPersistence();
             this.persistenceActive = false;
@@ -1691,6 +1723,8 @@ export class CRTFilter {
         }
         if (this.breathingStrengthLocation)
             gl.uniform1f(this.breathingStrengthLocation, settings.breathing || 0.0);
+        if (this.rasterScaleLocation)
+            gl.uniform1f(this.rasterScaleLocation, this.rasterScale);
         // Texture Unit 0: Main Image (Sharp active frame)
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, this.texture);

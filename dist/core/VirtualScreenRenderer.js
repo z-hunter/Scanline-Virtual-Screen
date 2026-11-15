@@ -31,6 +31,7 @@ export class VirtualScreenRenderer {
             ctx.drawImage(this.compositor.canvas, 0, -roll * 1.18 * this.output.height, this.output.width, this.output.height);
         }
     }
+    get rasterScale() { return this.filter?.isValid() ? this.filter.rasterScale : 1; }
     isValid() { return this.filter?.isValid() ?? true; }
     restartBreathing() { this.filter?.restartBreathing(); }
     clearPersistence() { this.filter?.clearPersistence(); }

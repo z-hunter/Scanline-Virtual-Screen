@@ -29,6 +29,7 @@ export class VirtualScreenRenderer {
     }
   }
 
+  get rasterScale(): number { return this.filter?.isValid() ? this.filter.rasterScale : 1; }
   isValid(): boolean { return this.filter?.isValid() ?? true; }
   restartBreathing(): void { this.filter?.restartBreathing(); }
   clearPersistence(): void { this.filter?.clearPersistence(); }

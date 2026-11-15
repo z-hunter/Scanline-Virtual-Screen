@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { breathingExpansion, channelSwitchProgress, CRTFilter, crtEffectMask, glowBlurParameters, glowBufferSize, persistenceDecay, phosphorMaskScale } from '../src/core/CRTFilter.js';
 import { DEFAULT_CRT_SETTINGS } from '../src/core/defaults.js';
 
@@ -26,6 +26,38 @@ describe('CRT helpers', () => {
   it('keeps final image correction out of HV breathing geometry', () => {
     expect(breathingExpansion(0.5, 1)).toBeCloseTo(0.0276);
     expect(breathingExpansion(Number.NaN, 1)).toBeCloseTo(0.010272);
+  });
+
+  it('defers the luma readback and uses one cached scale for the next frame', () => {
+    let lumaByte = 191;
+    const readPixels = vi.fn((_x: number, _y: number, _width: number, _height: number, _format: number, _type: number, pixel: Uint8Array) => { pixel[0] = lumaByte; });
+    const filter = Object.assign(Object.create(CRTFilter.prototype), {
+      gl: { FRAMEBUFFER: 3, RGBA: 1, UNSIGNED_BYTE: 2, bindFramebuffer: vi.fn(), readPixels },
+      lumaFbo: {},
+      sourceLuma: 0,
+      lumaReadback: new Uint8Array(4),
+      pendingLumaReadback: true,
+    }) as CRTFilter;
+    const updateRasterScale = (filter as unknown as { updateRasterScale(settings: typeof DEFAULT_CRT_SETTINGS): void }).updateRasterScale;
+    const settings = { ...DEFAULT_CRT_SETTINGS, breathing: 0.5 };
+
+    updateRasterScale.call(filter, settings);
+
+    expect(readPixels).toHaveBeenCalledOnce();
+    expect((filter as unknown as { sourceLuma: number }).sourceLuma).toBe(191 / 255);
+    expect((filter as unknown as { rasterScale: number }).rasterScale).toBeCloseTo(1.03 - (0.004 + (191 / 255) * 0.038) * 1.2 * 0.5);
+    expect((filter as unknown as { pendingLumaReadback: boolean }).pendingLumaReadback).toBe(false);
+
+    lumaByte = 64;
+    (filter as unknown as { pendingLumaReadback: boolean }).pendingLumaReadback = true;
+    updateRasterScale.call(filter, { ...settings, crtEmulation: false });
+    expect(readPixels).toHaveBeenCalledOnce();
+    expect((filter as unknown as { pendingLumaReadback: boolean }).pendingLumaReadback).toBe(true);
+    expect((filter as unknown as { rasterScale: number }).rasterScale).toBe(1);
+
+    updateRasterScale.call(filter, settings);
+    expect(readPixels).toHaveBeenCalledTimes(2);
+    expect((filter as unknown as { sourceLuma: number }).sourceLuma).toBe(64 / 255);
   });
 
   it('eases the channel switch roll to a complete screen turn', () => {

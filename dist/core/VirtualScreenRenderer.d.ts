@@ -7,6 +7,7 @@ export declare class VirtualScreenRenderer {
     private channelSwitchStartedAt;
     constructor(output: HTMLCanvasElement, crtEnabled?: boolean);
     render(source: HTMLCanvasElement, settings: CRTSettings, overlays?: readonly ScreenOverlay[], sourceChanged?: boolean): void;
+    get rasterScale(): number;
     isValid(): boolean;
     restartBreathing(): void;
     clearPersistence(): void;
