@@ -4,6 +4,10 @@ export type CRTMaskType = 'off' | 'aperture' | 'slot' | 'shadow';
 export type BloomAlgorithm = 'soft' | 'spiral';
 export type BezelGlowMode = 'spill' | 'reflection';
 export type CursorStyle = 'block' | 'underline' | 'bar';
+export type CRTFilterOptions = {
+    asyncShaderCompilation?: boolean;
+    maxProgramVariants?: number;
+};
 export declare function persistenceDecay(persistence: number, elapsedSeconds: number): {
     decay: number;
     cutoff: number;
@@ -173,7 +177,18 @@ export declare class CRTFilter {
     glowHeight: number;
     private crtVsSource;
     private crtFsSource;
+    private lumaVsSource;
+    private lumaFsSource;
+    private accumVsSource;
+    private accumFsSource;
+    private blurFsSource;
     private crtEffectMask;
+    private readonly asyncShaderCompilation;
+    private readonly maxProgramVariants;
+    private parallelCompile;
+    private readonly asyncPrograms;
+    private readonly asyncCRTPrograms;
+    private readonly asyncCRTLocations;
     private persistenceActive;
     private hasSourceFrame;
     private sourceLuma;
@@ -190,9 +205,16 @@ export declare class CRTFilter {
     private lumaImageLocation;
     private lumaPosLocation;
     private lumaTexCoordLocation;
-    constructor(canvas: HTMLCanvasElement);
+    constructor(canvas: HTMLCanvasElement, options?: CRTFilterOptions);
     createShader(gl: WebGLRenderingContext, type: number, source: string): WebGLShader | null;
     createProgram(gl: WebGLRenderingContext, vsSource: string, fsSource: string): WebGLProgram | null;
+    private crtFragmentSource;
+    private beginAsyncProgram;
+    private pollAsyncPrograms;
+    private deleteAsyncProgram;
+    private queryCRTProgramLocations;
+    private activateAsyncCRTProgram;
+    prepare(settings: CRTSettings): boolean;
     private selectCRTProgram;
     private setSourceSampling;
     private drawPassthrough;

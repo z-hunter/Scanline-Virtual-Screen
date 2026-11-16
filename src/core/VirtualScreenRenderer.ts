@@ -1,17 +1,24 @@
-import { CRTFilter, channelSwitchProgress, type CRTSettings } from './CRTFilter.js';
+import { CRTFilter, channelSwitchProgress, type CRTFilterOptions, type CRTSettings } from './CRTFilter.js';
 import { OverlayCompositor, type ScreenOverlay } from './overlays.js';
 
 export class VirtualScreenRenderer {
   readonly compositor = new OverlayCompositor();
   private filter: CRTFilter | null = null;
   private channelSwitchStartedAt: number | null = null;
+  private readonly asyncShaderCompilation: boolean;
 
-  constructor(readonly output: HTMLCanvasElement, crtEnabled = true) {
-    if (crtEnabled) this.filter = new CRTFilter(output);
+  constructor(readonly output: HTMLCanvasElement, crtEnabled = true, options: CRTFilterOptions = {}) {
+    this.asyncShaderCompilation = options.asyncShaderCompilation === true;
+    if (crtEnabled) this.filter = new CRTFilter(output, options);
+  }
+
+  prepare(settings: CRTSettings): boolean {
+    return this.filter?.prepare(settings) ?? true;
   }
 
   render(source: HTMLCanvasElement, settings: CRTSettings, overlays: readonly ScreenOverlay[] = [], sourceChanged = true): void {
     this.compositor.compose(source, overlays);
+    if (this.asyncShaderCompilation && this.filter && !this.filter.isValid()) return;
     if (this.filter?.isValid()) {
       this.filter.render(this.compositor.canvas, settings, sourceChanged);
       if (this.channelSwitchStartedAt !== null && performance.now() - this.channelSwitchStartedAt >= 420) this.channelSwitchStartedAt = null;

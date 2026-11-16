@@ -15,6 +15,35 @@ SVS integrates at a host's display boundary. The host prepares a source canvas; 
 
 The host decides how to report invalid persistence and whether a profile change requires a redraw.
 
+## Hosts that need non-blocking shader setup
+
+The optional `asyncShaderCompilation` renderer mode requires the
+`KHR_parallel_shader_compile` WebGL extension and fails closed if the browser
+does not provide it. Its constructor allocates the WebGL resources without
+compiling shaders. Call `prepare(settings)` from the host's animation loop; it
+returns `false` while the required CRT and auxiliary programs are compiling,
+then returns `true` once `render()` can use those settings. Keep showing the
+host's static or cached frame while preparation is pending. Compilation errors
+throw from `prepare()`, so the host can stop dynamic rendering and retain that
+fallback.
+
+```ts
+const renderer = new VirtualScreenRenderer(canvas, true, {
+  asyncShaderCompilation: true,
+  maxProgramVariants: 4,
+});
+
+function frame() {
+  if (renderer.prepare(settings)) renderer.render(source, settings);
+  requestAnimationFrame(frame);
+}
+```
+
+CRT shader variants are retained by their effective enabled-effect mask. The
+variant limit bounds that cache; exceeding it throws instead of compiling an
+unbounded set. Hosts should dispose the renderer when the scene ends. The
+default constructor options retain the existing synchronous setup behavior.
+
 ## Overlay host state
 
 Keep interactive image, sprite, cursor, or HUD state in the host. At rendering time turn it into `ScreenOverlay[]` in virtual pixels. If the host naturally stores positions as percentages, use `normalizedOverlay()` immediately before the render call.

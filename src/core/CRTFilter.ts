@@ -6,6 +6,25 @@ export type BloomAlgorithm = 'soft' | 'spiral';
 export type BezelGlowMode = 'spill' | 'reflection';
 export type CursorStyle = 'block' | 'underline' | 'bar';
 
+export type CRTFilterOptions = { asyncShaderCompilation?: boolean; maxProgramVariants?: number };
+
+type ParallelShaderCompileExtension = { COMPLETION_STATUS_KHR: number };
+type AsyncProgram = { program: WebGLProgram; vertexShader: WebGLShader | null; fragmentShader: WebGLShader | null; ready: boolean; initialize: (program: WebGLProgram) => void };
+type CRTLocationKey =
+  | 'positionLocation' | 'texCoordLocation' | 'resolutionLocation' | 'timeLocation' | 'scanlineCountLocation'
+  | 'curvatureLocation' | 'aberrationLocation' | 'aberrationFalloffLocation' | 'vignetteLocation'
+  | 'scanlineIntensityLocation' | 'phosphorLocation' | 'bezelGlowLocation' | 'bloomLocation'
+  | 'bloomAlgorithmLocation' | 'glowLocation' | 'bloomTextureLocation' | 'glowTextureLocation'
+  | 'trailLocation' | 'trailTexelLocation' | 'persistenceLocation' | 'persistenceIntensityLocation'
+  | 'beamModulationLocation' | 'breathingStrengthLocation' | 'rasterScaleLocation' | 'lumaTextureLocation'
+  | 'ambientGlassLightLocation' | 'bezelHighlightLocation' | 'bezelThicknessLocation' | 'reflexBarLocation'
+  | 'reflexBarPosYLocation' | 'reflexBarWidthLocation' | 'reflexBarHeightLocation' | 'imperfectSignalLocation'
+  | 'humBarLocation' | 'channelSwitchLocation' | 'channelSwitchIncomingLocation' | 'sourceResolutionLocation'
+  | 'antiAliasedPixelsLocation' | 'colorModeLocation' | 'maskTypeLocation' | 'maskStrengthLocation'
+  | 'maskScaleLocation' | 'crtEmulationLocation' | 'imageBrightnessLocation' | 'imageContrastLocation'
+  | 'backgroundDesaturationLocation' | 'imageLocation';
+type CRTProgramLocations = Pick<CRTFilter, CRTLocationKey>;
+
 const PASSTHROUGH_FS = `
   #ifdef GL_OES_standard_derivatives
   #extension GL_OES_standard_derivatives : enable
@@ -265,7 +284,18 @@ export class CRTFilter {
   glowHeight: number = 0;
   private crtVsSource = '';
   private crtFsSource = '';
+  private lumaVsSource = '';
+  private lumaFsSource = '';
+  private accumVsSource = '';
+  private accumFsSource = '';
+  private blurFsSource = '';
   private crtEffectMask = Number.NaN;
+  private readonly asyncShaderCompilation: boolean;
+  private readonly maxProgramVariants: number;
+  private parallelCompile: ParallelShaderCompileExtension | null = null;
+  private readonly asyncPrograms = new Map<string, AsyncProgram>();
+  private readonly asyncCRTPrograms = new Map<number, AsyncProgram>();
+  private readonly asyncCRTLocations = new Map<number, CRTProgramLocations>();
   private persistenceActive = false;
   private hasSourceFrame = false;
   private sourceLuma = 0;
@@ -283,11 +313,21 @@ export class CRTFilter {
   private lumaPosLocation = 0;
   private lumaTexCoordLocation = 0;
 
-  constructor(canvas: HTMLCanvasElement) {
+  constructor(canvas: HTMLCanvasElement, options: CRTFilterOptions = {}) {
     this.canvas = canvas;
+    this.asyncShaderCompilation = options.asyncShaderCompilation === true;
+    const requestedVariants = options.maxProgramVariants ?? 4;
+    this.maxProgramVariants = Number.isFinite(requestedVariants) ? Math.max(1, Math.floor(requestedVariants)) : 4;
     this.gl =
       canvas.getContext('webgl') ||
       (canvas.getContext('experimental-webgl') as WebGLRenderingContext);
+
+    if (!this.gl && this.asyncShaderCompilation) throw new Error('WebGL is unavailable.');
+
+    if (this.gl && this.asyncShaderCompilation) {
+      this.parallelCompile = this.gl.getExtension('KHR_parallel_shader_compile') as ParallelShaderCompileExtension | null;
+      if (!this.parallelCompile) throw new Error('KHR_parallel_shader_compile is unavailable.');
+    }
 
     if (!this.gl) {
       console.error('WebGL not supported');
@@ -433,10 +473,8 @@ export class CRTFilter {
     return program;
   }
 
-  private selectCRTProgram(effectMask: number): void {
-    if (!this.gl || this.crtEffectMask === effectMask) return;
-    const gl = this.gl;
-    const source = effectMask < 0 ? PASSTHROUGH_FS : this.crtFsSource
+  private crtFragmentSource(effectMask: number): string {
+    return effectMask < 0 ? PASSTHROUGH_FS : this.crtFsSource
       .replace('#define ENABLE_TRAIL 0', `#define ENABLE_TRAIL ${effectMask & 1}`)
       .replace('#define ENABLE_BLOOM 0', `#define ENABLE_BLOOM ${(effectMask >> 1) & 1}`)
       .replace('#define ENABLE_GLOW 0', `#define ENABLE_GLOW ${(effectMask >> 2) & 1}`)
@@ -447,6 +485,209 @@ export class CRTFilter {
       .replace('#define ENABLE_BEZEL_REFLECTION 0', `#define ENABLE_BEZEL_REFLECTION ${(effectMask >> 7) & 1}`)
       .replace('#define ENABLE_BEZEL_HIGHLIGHT 0', `#define ENABLE_BEZEL_HIGHLIGHT ${(effectMask >> 8) & 1}`)
       .replace('#define ENABLE_REFLEX_BAR 0', `#define ENABLE_REFLEX_BAR ${(effectMask >> 9) & 1}`);
+  }
+
+  private beginAsyncProgram(key: string, vertexSource: string, fragmentSource: string, initialize: (program: WebGLProgram) => void): AsyncProgram {
+    const gl = this.gl;
+    if (!gl || !this.parallelCompile) throw new Error('Asynchronous shader compilation is unavailable.');
+    const existing = this.asyncPrograms.get(key);
+    if (existing) return existing;
+    const vertexShader = gl.createShader(gl.VERTEX_SHADER);
+    const fragmentShader = gl.createShader(gl.FRAGMENT_SHADER);
+    const program = gl.createProgram();
+    if (!vertexShader || !fragmentShader || !program) {
+      if (vertexShader) gl.deleteShader(vertexShader);
+      if (fragmentShader) gl.deleteShader(fragmentShader);
+      if (program) gl.deleteProgram(program);
+      throw new Error(`Could not allocate shader program ${key}.`);
+    }
+    gl.shaderSource(vertexShader, vertexSource);
+    gl.shaderSource(fragmentShader, fragmentSource);
+    gl.compileShader(vertexShader);
+    gl.compileShader(fragmentShader);
+    gl.attachShader(program, vertexShader);
+    gl.attachShader(program, fragmentShader);
+    gl.linkProgram(program);
+    const entry: AsyncProgram = { program, vertexShader, fragmentShader, ready: false, initialize };
+    this.asyncPrograms.set(key, entry);
+    return entry;
+  }
+
+  private pollAsyncPrograms(): void {
+    const gl = this.gl;
+    const extension = this.parallelCompile;
+    if (!gl || !extension) throw new Error('Asynchronous shader compilation is unavailable.');
+    for (const [key, entry] of this.asyncPrograms) {
+      if (entry.ready || gl.getProgramParameter(entry.program, extension.COMPLETION_STATUS_KHR) !== true) continue;
+      const vertexOk = Boolean(entry.vertexShader && gl.getShaderParameter(entry.vertexShader, gl.COMPILE_STATUS));
+      const fragmentOk = Boolean(entry.fragmentShader && gl.getShaderParameter(entry.fragmentShader, gl.COMPILE_STATUS));
+      const linked = Boolean(gl.getProgramParameter(entry.program, gl.LINK_STATUS));
+      if (!vertexOk || !fragmentOk || !linked) {
+        const details = [entry.vertexShader && gl.getShaderInfoLog(entry.vertexShader), entry.fragmentShader && gl.getShaderInfoLog(entry.fragmentShader), gl.getProgramInfoLog(entry.program)].filter(Boolean).join('\n');
+        this.deleteAsyncProgram(key, entry);
+        throw new Error(`Shader program ${key} failed to compile or link.${details ? ` ${details}` : ''}`);
+      }
+      try {
+        entry.initialize(entry.program);
+      } catch (error) {
+        this.deleteAsyncProgram(key, entry);
+        throw error;
+      }
+      entry.ready = true;
+      if (entry.vertexShader) gl.deleteShader(entry.vertexShader);
+      if (entry.fragmentShader) gl.deleteShader(entry.fragmentShader);
+      entry.vertexShader = null;
+      entry.fragmentShader = null;
+    }
+  }
+
+  private deleteAsyncProgram(key: string, entry: AsyncProgram): void {
+    const gl = this.gl;
+    if (gl) {
+      gl.deleteProgram(entry.program);
+      if (entry.vertexShader) gl.deleteShader(entry.vertexShader);
+      if (entry.fragmentShader) gl.deleteShader(entry.fragmentShader);
+    }
+    this.asyncPrograms.delete(key);
+    if (key.startsWith('crt:')) {
+      const mask = Number(key.slice(4));
+      this.asyncCRTPrograms.delete(mask);
+      this.asyncCRTLocations.delete(mask);
+    }
+  }
+
+  private queryCRTProgramLocations(program: WebGLProgram): CRTProgramLocations {
+    const gl = this.gl!;
+    return {
+      positionLocation: gl.getAttribLocation(program, 'a_position'),
+      texCoordLocation: gl.getAttribLocation(program, 'a_texCoord'),
+      resolutionLocation: gl.getUniformLocation(program, 'u_resolution'),
+      timeLocation: gl.getUniformLocation(program, 'u_time'),
+      scanlineCountLocation: gl.getUniformLocation(program, 'u_scanlineCount'),
+      curvatureLocation: gl.getUniformLocation(program, 'u_curvature'),
+      aberrationLocation: gl.getUniformLocation(program, 'u_aberration'),
+      aberrationFalloffLocation: gl.getUniformLocation(program, 'u_aberrationFalloff'),
+      vignetteLocation: gl.getUniformLocation(program, 'u_vignette'),
+      scanlineIntensityLocation: gl.getUniformLocation(program, 'u_scanlineIntensity'),
+      phosphorLocation: gl.getUniformLocation(program, 'u_phosphor'),
+      bezelGlowLocation: gl.getUniformLocation(program, 'u_bezelGlow'),
+      bloomLocation: gl.getUniformLocation(program, 'u_bloom'),
+      bloomAlgorithmLocation: gl.getUniformLocation(program, 'u_bloomAlgorithm'),
+      glowLocation: gl.getUniformLocation(program, 'u_glow'),
+      bloomTextureLocation: gl.getUniformLocation(program, 'u_bloomTexture'),
+      glowTextureLocation: gl.getUniformLocation(program, 'u_glowTexture'),
+      trailLocation: gl.getUniformLocation(program, 'u_trail'),
+      trailTexelLocation: gl.getUniformLocation(program, 'u_trailTexel'),
+      persistenceLocation: gl.getUniformLocation(program, 'u_persistence'),
+      persistenceIntensityLocation: gl.getUniformLocation(program, 'u_persistenceIntensity'),
+      beamModulationLocation: gl.getUniformLocation(program, 'u_beamModulation'),
+      breathingStrengthLocation: gl.getUniformLocation(program, 'u_breathingStrength'),
+      rasterScaleLocation: gl.getUniformLocation(program, 'u_rasterScale'),
+      lumaTextureLocation: gl.getUniformLocation(program, 'u_lumaTexture'),
+      ambientGlassLightLocation: gl.getUniformLocation(program, 'u_ambientGlassLight'),
+      bezelHighlightLocation: gl.getUniformLocation(program, 'u_bezelHighlight'),
+      bezelThicknessLocation: gl.getUniformLocation(program, 'u_bezelThickness'),
+      reflexBarLocation: gl.getUniformLocation(program, 'u_reflexBar'),
+      reflexBarPosYLocation: gl.getUniformLocation(program, 'u_reflexBarPosY'),
+      reflexBarWidthLocation: gl.getUniformLocation(program, 'u_reflexBarWidth'),
+      reflexBarHeightLocation: gl.getUniformLocation(program, 'u_reflexBarHeight'),
+      imperfectSignalLocation: gl.getUniformLocation(program, 'u_imperfectSignal'),
+      humBarLocation: gl.getUniformLocation(program, 'u_humBar'),
+      channelSwitchLocation: gl.getUniformLocation(program, 'u_channelSwitch'),
+      channelSwitchIncomingLocation: gl.getUniformLocation(program, 'u_channelSwitchIncoming'),
+      sourceResolutionLocation: gl.getUniformLocation(program, 'u_sourceResolution'),
+      antiAliasedPixelsLocation: gl.getUniformLocation(program, 'u_antiAliasedPixels'),
+      colorModeLocation: gl.getUniformLocation(program, 'u_colorMode'),
+      maskTypeLocation: gl.getUniformLocation(program, 'u_maskType'),
+      maskStrengthLocation: gl.getUniformLocation(program, 'u_maskStrength'),
+      maskScaleLocation: gl.getUniformLocation(program, 'u_maskScale'),
+      crtEmulationLocation: gl.getUniformLocation(program, 'u_crtEmulation'),
+      imageBrightnessLocation: gl.getUniformLocation(program, 'u_imageBrightness'),
+      imageContrastLocation: gl.getUniformLocation(program, 'u_imageContrast'),
+      backgroundDesaturationLocation: gl.getUniformLocation(program, 'u_backgroundDesaturation'),
+      imageLocation: gl.getUniformLocation(program, 'u_image'),
+    };
+  }
+
+  private activateAsyncCRTProgram(effectMask: number): void {
+    const entry = this.asyncCRTPrograms.get(effectMask);
+    const locations = this.asyncCRTLocations.get(effectMask);
+    if (!entry?.ready || !locations) return;
+    this.program = entry.program;
+    this.crtEffectMask = effectMask;
+    Object.assign(this, locations);
+  }
+
+  prepare(settings: CRTSettings): boolean {
+    if (!this.asyncShaderCompilation) return true;
+    const gl = this.gl;
+    if (!gl || !this.parallelCompile) throw new Error('Asynchronous shader compilation is unavailable.');
+    const effectMask = settings.crtEmulation
+      ? crtEffectMask({ persistence: settings.persistence || 0, bloom: settings.bloom || 0, glow: settings.glow || 0, bezelGlow: settings.bezelGlow, bezelGlowMode: settings.bezelGlowMode, ambientGlassLight: settings.ambientGlassLight || 0, bezelHighlight: settings.bezelHighlight || 0, reflexBar: settings.reflexBarEnabled ? settings.reflexBar || 0 : 0, reflexBarEnabled: settings.reflexBarEnabled, imperfectSignal: settings.imperfectSignal || 0, humBar: settings.humBar || 0, channelSwitchEffect: settings.channelSwitchEffect })
+      : settings.channelSwitchEffect ? 32 : 0;
+    let crt = this.asyncCRTPrograms.get(effectMask);
+    if (!crt) {
+      if (this.asyncCRTPrograms.size >= this.maxProgramVariants) throw new Error(`CRT shader variant limit (${this.maxProgramVariants}) exceeded.`);
+      crt = this.beginAsyncProgram(`crt:${effectMask}`, this.crtVsSource, this.crtFragmentSource(effectMask), (program) => this.asyncCRTLocations.set(effectMask, this.queryCRTProgramLocations(program)));
+      this.asyncCRTPrograms.set(effectMask, crt);
+    }
+    const needsLuma = (settings.crtEmulation && (settings.breathing || 0) > 0) || (settings.crtEmulation && (settings.persistence || 0) > 0);
+    const needsAccum = settings.crtEmulation && (settings.persistence || 0) > 0;
+    const needsBlur = settings.crtEmulation && ((settings.bloom || 0) > 0 && settings.bloomAlgorithm !== 'spiral' || (settings.glow || 0) > 0 || settings.bezelGlow && settings.bezelGlowMode === 'reflection');
+    if (needsLuma && !this.lumaProgram) {
+      this.beginAsyncProgram('luma', this.lumaVsSource, this.lumaFsSource, (program) => {
+        this.lumaProgram = program;
+        this.lumaPosLocation = gl.getAttribLocation(program, 'a_position');
+        this.lumaTexCoordLocation = gl.getAttribLocation(program, 'a_texCoord');
+        this.lumaImageLocation = gl.getUniformLocation(program, 'u_image');
+      });
+    }
+    if (needsAccum && !this.accumProgram) {
+      this.beginAsyncProgram('accum', this.accumVsSource, this.accumFsSource, (program) => {
+        this.accumProgram = program;
+        this.accumPosLocation = gl.getAttribLocation(program, 'a_position');
+        this.accumTexCoordLocation = gl.getAttribLocation(program, 'a_texCoord');
+        this.accumCurrentTexLocation = gl.getUniformLocation(program, 'u_current');
+        this.accumPreviousTexLocation = gl.getUniformLocation(program, 'u_previous');
+        this.accumHistoryTexLocation = gl.getUniformLocation(program, 'u_history');
+        this.accumCurrentLumaTexLocation = gl.getUniformLocation(program, 'u_currentLuma');
+        this.accumPreviousLumaTexLocation = gl.getUniformLocation(program, 'u_previousLuma');
+        this.accumSourceChangedLocation = gl.getUniformLocation(program, 'u_sourceChanged');
+        this.accumCurvatureLocation = gl.getUniformLocation(program, 'u_curvature');
+        this.accumBezelThicknessLocation = gl.getUniformLocation(program, 'u_bezelThickness');
+        this.accumResolutionLocation = gl.getUniformLocation(program, 'u_resolution');
+        this.accumBreathingStrengthLocation = gl.getUniformLocation(program, 'u_breathingStrength');
+        this.accumDecayLocation = gl.getUniformLocation(program, 'u_decay');
+        this.accumCutoffLocation = gl.getUniformLocation(program, 'u_cutoff');
+        this.accumEmissionLocation = gl.getUniformLocation(program, 'u_emission');
+      });
+    }
+    if (needsBlur && !this.blurProgram) {
+      this.beginAsyncProgram('blur', this.crtVsSource, this.blurFsSource, (program) => {
+        this.blurProgram = program;
+        this.blurPosLocation = gl.getAttribLocation(program, 'a_position');
+        this.blurTexCoordLocation = gl.getAttribLocation(program, 'a_texCoord');
+        this.blurImageLocation = gl.getUniformLocation(program, 'u_image');
+        this.blurTexelLocation = gl.getUniformLocation(program, 'u_texel');
+        this.blurDirectionLocation = gl.getUniformLocation(program, 'u_direction');
+        this.blurThresholdLocation = gl.getUniformLocation(program, 'u_threshold');
+        this.blurSpreadLocation = gl.getUniformLocation(program, 'u_spread');
+      });
+    }
+    this.pollAsyncPrograms();
+    if (!crt.ready || needsLuma && !this.lumaProgram || needsAccum && !this.accumProgram || needsBlur && !this.blurProgram) return false;
+    this.activateAsyncCRTProgram(effectMask);
+    return true;
+  }
+
+  private selectCRTProgram(effectMask: number): void {
+    if (!this.gl || this.crtEffectMask === effectMask) return;
+    if (this.asyncShaderCompilation) {
+      this.activateAsyncCRTProgram(effectMask);
+      return;
+    }
+    const gl = this.gl;
+    const source = this.crtFragmentSource(effectMask);
     const program = this.createProgram(gl, this.crtVsSource, source);
     if (!program) return;
     if (this.program) gl.deleteProgram(this.program);
@@ -1084,8 +1325,10 @@ export class CRTFilter {
 
     this.crtVsSource = vsSource;
     this.crtFsSource = fsSource;
-    this.selectCRTProgram(0);
-    if (!this.program) return;
+    if (!this.asyncShaderCompilation) {
+      this.selectCRTProgram(0);
+      if (!this.program) return;
+    }
 
     // Create buffer for a quad (2 triangles)
     this.buffer = gl.createBuffer();
@@ -1112,7 +1355,8 @@ export class CRTFilter {
     this.texture = createSourceTexture();
     this.previousTexture = createSourceTexture();
 
-    this.lumaProgram = this.createProgram(gl, vsSource, `
+    this.lumaVsSource = vsSource;
+    this.lumaFsSource = `
       precision mediump float;
       uniform sampler2D u_image;
       varying vec2 v_texCoord;
@@ -1146,7 +1390,8 @@ export class CRTFilter {
       void main() {
         gl_FragColor = vec4(vec3(median4(rowMedian(0.0), rowMedian(0.25), rowMedian(0.5), rowMedian(0.75))), 1.0);
       }
-    `);
+    `;
+    if (!this.asyncShaderCompilation) this.lumaProgram = this.createProgram(gl, this.lumaVsSource, this.lumaFsSource);
     const createLumaTarget = () => {
       const texture = gl.createTexture();
       const framebuffer = gl.createFramebuffer();
@@ -1251,7 +1496,9 @@ export class CRTFilter {
       }
     `;
 
-    this.accumProgram = this.createProgram(gl, accumVsSource, accumFsSource);
+    this.accumVsSource = accumVsSource;
+    this.accumFsSource = accumFsSource;
+    if (!this.asyncShaderCompilation) this.accumProgram = this.createProgram(gl, accumVsSource, accumFsSource);
     if (this.accumProgram) {
       this.accumPosLocation = gl.getAttribLocation(this.accumProgram, 'a_position');
       this.accumTexCoordLocation = gl.getAttribLocation(this.accumProgram, 'a_texCoord');
@@ -1296,7 +1543,8 @@ export class CRTFilter {
         gl_FragColor = vec4(color, 1.0);
       }
     `;
-    this.blurProgram = this.createProgram(gl, vsSource, blurFsSource);
+    this.blurFsSource = blurFsSource;
+    if (!this.asyncShaderCompilation) this.blurProgram = this.createProgram(gl, vsSource, blurFsSource);
     if (this.blurProgram) {
       this.blurPosLocation = gl.getAttribLocation(this.blurProgram, 'a_position');
       this.blurTexCoordLocation = gl.getAttribLocation(this.blurProgram, 'a_texCoord');
@@ -1501,10 +1749,17 @@ export class CRTFilter {
     if (this.lumaFbo) gl.deleteFramebuffer(this.lumaFbo);
     if (this.previousLumaFbo) gl.deleteFramebuffer(this.previousLumaFbo);
     if (this.buffer) gl.deleteBuffer(this.buffer);
-    if (this.program) gl.deleteProgram(this.program);
-    if (this.accumProgram) gl.deleteProgram(this.accumProgram);
-    if (this.blurProgram) gl.deleteProgram(this.blurProgram);
-    if (this.lumaProgram) gl.deleteProgram(this.lumaProgram);
+    if (this.asyncShaderCompilation) {
+      for (const [key, entry] of [...this.asyncPrograms]) this.deleteAsyncProgram(key, entry);
+      this.asyncPrograms.clear();
+      this.asyncCRTPrograms.clear();
+      this.asyncCRTLocations.clear();
+    } else {
+      if (this.program) gl.deleteProgram(this.program);
+      if (this.accumProgram) gl.deleteProgram(this.accumProgram);
+      if (this.blurProgram) gl.deleteProgram(this.blurProgram);
+      if (this.lumaProgram) gl.deleteProgram(this.lumaProgram);
+    }
     this.fboA = null;
     this.fboB = null;
     this.fboTexA = null;

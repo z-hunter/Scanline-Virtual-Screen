@@ -36,6 +36,13 @@ screen.clearPersistence();
 screen.dispose();
 ```
 
+For hosts that cannot tolerate synchronous first-use shader compilation, pass
+`{ asyncShaderCompilation: true, maxProgramVariants: 4 }` as the third
+constructor argument and call `screen.prepare(renderSettings)` each frame. Render
+only after it returns `true`; it returns `false` while KHR parallel compilation
+is pending. This mode requires `KHR_parallel_shader_compile` and throws when the
+extension is unavailable or compilation fails. See [host integration](./integration.md).
+
 - `VirtualScreenRenderer` owns an `OverlayCompositor` and optional `CRTFilter`.
 - `render()` accepts an `HTMLCanvasElement` source and ready `RenderSettings`.
 - `sourceChanged` informs the CRT pipeline whether its source frame changed.
