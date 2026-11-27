@@ -17,4 +17,21 @@ describe('VirtualScreenRenderer', () => {
     expect(context.drawImage.mock.calls.at(-1)?.[2]).toBeLessThan(0);
     expect(screen.isChannelSwitchAnimating()).toBe(true);
   });
+
+  it('does not render an async frame while preparation is pending', () => {
+    const compose = vi.fn();
+    const render = vi.fn();
+    const screen = Object.assign(Object.create(VirtualScreenRenderer.prototype), {
+      output: document.createElement('canvas'),
+      compositor: { compose },
+      filter: { isValid: () => false, render },
+      asyncShaderCompilation: true,
+    }) as VirtualScreenRenderer;
+    const source = document.createElement('canvas');
+
+    screen.render(source, DEFAULT_CRT_SETTINGS);
+
+    expect(compose).toHaveBeenCalledWith(source, []);
+    expect(render).not.toHaveBeenCalled();
+  });
 });

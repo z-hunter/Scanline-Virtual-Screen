@@ -5,13 +5,20 @@ export class VirtualScreenRenderer {
     compositor = new OverlayCompositor();
     filter = null;
     channelSwitchStartedAt = null;
-    constructor(output, crtEnabled = true) {
+    asyncShaderCompilation;
+    constructor(output, crtEnabled = true, options = {}) {
         this.output = output;
+        this.asyncShaderCompilation = options.asyncShaderCompilation === true;
         if (crtEnabled)
-            this.filter = new CRTFilter(output);
+            this.filter = new CRTFilter(output, options);
+    }
+    prepare(settings) {
+        return this.filter?.prepare(settings) ?? true;
     }
     render(source, settings, overlays = [], sourceChanged = true) {
         this.compositor.compose(source, overlays);
+        if (this.asyncShaderCompilation && this.filter && !this.filter.isValid())
+            return;
         if (this.filter?.isValid()) {
             this.filter.render(this.compositor.canvas, settings, sourceChanged);
             if (this.channelSwitchStartedAt !== null && performance.now() - this.channelSwitchStartedAt >= 420)
@@ -31,6 +38,7 @@ export class VirtualScreenRenderer {
             ctx.drawImage(this.compositor.canvas, 0, -roll * 1.18 * this.output.height, this.output.width, this.output.height);
         }
     }
+    get rasterScale() { return this.filter?.isValid() ? this.filter.rasterScale : 1; }
     isValid() { return this.filter?.isValid() ?? true; }
     restartBreathing() { this.filter?.restartBreathing(); }
     clearPersistence() { this.filter?.clearPersistence(); }

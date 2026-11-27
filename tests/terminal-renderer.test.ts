@@ -317,6 +317,40 @@ describe('TerminalRenderer', () => {
     expect(widened?.col).not.toBe(unadjusted?.col);
   });
 
+  it('maps source pixels and terminal cells through the last rendered breathing scale', () => {
+    const renderer = new TerminalRenderer();
+    renderer.resizeSource(100, 100);
+    const cell = { getChars: () => '', getWidth: () => 1, getFgColor: () => 0, getBgColor: () => 0, isFgRGB: () => false, isBgRGB: () => false, isFgPalette: () => false, isBgPalette: () => false, isInverse: () => false, isDim: () => false, isInvisible: () => false };
+    const terminal = { cols: 100, rows: 100, buffer: { active: { getNullCell: () => cell } }, onCursorMove: () => ({ dispose() {} }), onWriteParsed: () => ({ dispose() {} }), onScroll: () => ({ dispose() {} }) };
+    renderer.bindTerminal(terminal as never);
+    const output = document.createElement('canvas'); output.width = 100; output.height = 100;
+    vi.spyOn(output, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: 100, height: 100, right: 100, bottom: 100, x: 0, y: 0, toJSON: () => ({}) });
+    const cases = [
+      { x: 50, y: 50, curvature: 0.13, luma: 0.12, breathing: 0.5, expected: { x: 50, y: 50 } },
+      { x: 90, y: 50, curvature: 0.13, luma: 0.12, breathing: 0.5, expected: { x: 91.52748928, y: 50 } },
+      { x: 90, y: 90, curvature: 0.25, luma: 0.5, breathing: 0.5, expected: { x: 93.064950404, y: 94.00251271173423 } },
+      { x: 90, y: 90, curvature: 0.13, luma: 1, breathing: 0.5, expected: { x: 91.40971442866652, y: 91.83818892544389 } },
+      { x: 90, y: 50, curvature: 0.13, luma: 0.5, breathing: 0, expected: { x: 90.52, y: 50 } },
+      { x: 75, y: 65, curvature: 0.13, luma: 0.5, breathing: 0, expected: { x: 75.38581128802451, y: 65.35412417474109 } },
+    ];
+    const cellSize = fontCellSize(1, DEFAULT_CRT_SETTINGS.consoleFont, undefined, 0, 0, DEFAULT_CRT_SETTINGS.fallbackFont);
+    const offset = terminalContentOffset(100, 100, terminal.cols, terminal.rows, cellSize);
+    for (const { x, y, curvature, luma, breathing, expected } of cases) {
+      const rasterScale = breathing > 0 ? 1.03 - (0.004 + luma * 0.038) * 1.2 * breathing : 1;
+      const settings = { ...DEFAULT_CRT_SETTINGS, consoleFontSize: 1, curvature, breathing };
+      renderer.setRasterScale(rasterScale);
+      const sourcePoint = renderer.sourcePointAt(x, y, output, settings)!;
+      expect(sourcePoint.x).toBeCloseTo(expected.x, 8);
+      expect(sourcePoint.y).toBeCloseTo(expected.y, 8);
+      expect(renderer.cellAtPoint(x, y, output, settings)?.col).toBe(Math.floor((expected.x - offset.x) / cellSize.width) + 1);
+      expect(renderer.cellAtPoint(x, y, output, settings)?.row).toBe(Math.floor((expected.y - offset.y) / cellSize.height) + 1);
+    }
+    renderer.setRasterScale(1.25);
+    const settings = { ...DEFAULT_CRT_SETTINGS, consoleFontSize: 1, curvature: 0, breathing: 0.5 };
+    expect(renderer.sourcePointAt(4, 50, output, { ...settings, bezelThickness: 10 })).toEqual({ x: -7.5, y: 50 });
+    expect(renderer.sourcePointAt(75, 50, output, { ...settings, crtEmulation: false })).toEqual({ x: 75, y: 50 });
+  });
+
   it('uses the full source raster for breathing luma, not a single glyph cell', () => {
     const cell = { getChars: () => 'X', getWidth: () => 1, getFgColor: () => 0xffffff, getBgColor: () => 0, isFgRGB: () => true, isBgRGB: () => true, isFgPalette: () => false, isBgPalette: () => false, isInverse: () => false, isDim: () => false, isInvisible: () => false };
     const terminal = { cols: 1, rows: 1, buffer: { active: { viewportY: 0, getNullCell: () => cell, getLine: () => ({ getCell: () => cell }) } } };

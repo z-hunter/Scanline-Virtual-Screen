@@ -48,6 +48,7 @@ export declare function terminalContentOffset(width: number, height: number, col
 export declare function accessibleTextColor(foreground: string, background: string): string;
 export declare function terminalAverageLuma(terminal: Terminal, profile: TerminalColorProfile, frame?: LumaFrame): number;
 export declare class TerminalRenderer {
+    private rasterScale;
     readonly sourceCanvas: HTMLCanvasElement;
     readonly compositedCanvas: HTMLCanvasElement;
     private readonly scrollFromCanvas;
@@ -94,6 +95,7 @@ export declare class TerminalRenderer {
         x: number;
         y: number;
     } | null;
+    setRasterScale(scale: number): void;
     setFocused(focused: boolean): void;
     markDirty(): void;
     private markTerminalDirty;
