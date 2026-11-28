@@ -525,7 +525,10 @@ export class TerminalRenderer {
     return signature;
   }
   private drawRow(ctx: CanvasRenderingContext2D, line: BufferLine | undefined, row: number, cols: number, viewportY: number, cell: IBufferCell, profile: TerminalColorProfile, offset: { x: number; y: number }, cellSize: { width: number; height: number }, baseFont: string, cursorColor: string | null, cursorColumn: number): void {
-    const y = offset.y + cellSize.height * (row + .5); ctx.globalAlpha = 1; ctx.fillStyle = profile.background; ctx.fillRect(0, Math.floor(y - cellSize.height / 2), this.sourceCanvas.width, Math.ceil(cellSize.height)); if (!line) return;
+    const y = offset.y + cellSize.height * (row + .5); const rowTop = Math.floor(y - cellSize.height / 2); const rowHeight = Math.ceil(cellSize.height);
+    ctx.globalAlpha = 1; ctx.fillStyle = profile.background; ctx.fillRect(0, rowTop, this.sourceCanvas.width, rowHeight); if (!line) return;
+    ctx.save(); ctx.beginPath(); ctx.rect(0, rowTop, this.sourceCanvas.width, rowHeight); ctx.clip();
+    try {
     const selectionStart = this.selection ? this.selection.start.row * cols + this.selection.start.column : -1; const selectionEnd = this.selection ? this.selection.end.row * cols + this.selection.end.column : -1;
     const lineTextHighlights = this.textHighlightsByLine.get(viewportY + row) ?? [];
     for (let column = 0; column < cols; column += 1) {
@@ -537,6 +540,7 @@ export class TerminalRenderer {
         if (underline) ctx.fillRect(left, top + height - 1, width, 1);
       }
     }
+    } finally { ctx.restore(); }
   }
   dispose(): void { this.cancelScroll(); this.disposables.forEach((item) => item.dispose()); this.disposables = []; this.terminal = null; this.rowSignatures = []; this.snapshotBuffer = null; this.cursorRow = null; this.lastCursorPhase = -1; this.lastCursorMoveTime = 0; this.lastCursorX = -1; this.lastCursorY = -1; this.cursorMoved = false; }
 }

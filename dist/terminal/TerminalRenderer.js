@@ -678,76 +678,87 @@ export class TerminalRenderer {
     }
     drawRow(ctx, line, row, cols, viewportY, cell, profile, offset, cellSize, baseFont, cursorColor, cursorColumn) {
         const y = offset.y + cellSize.height * (row + .5);
+        const rowTop = Math.floor(y - cellSize.height / 2);
+        const rowHeight = Math.ceil(cellSize.height);
         ctx.globalAlpha = 1;
         ctx.fillStyle = profile.background;
-        ctx.fillRect(0, Math.floor(y - cellSize.height / 2), this.sourceCanvas.width, Math.ceil(cellSize.height));
+        ctx.fillRect(0, rowTop, this.sourceCanvas.width, rowHeight);
         if (!line)
             return;
-        const selectionStart = this.selection ? this.selection.start.row * cols + this.selection.start.column : -1;
-        const selectionEnd = this.selection ? this.selection.end.row * cols + this.selection.end.column : -1;
-        const lineTextHighlights = this.textHighlightsByLine.get(viewportY + row) ?? [];
-        for (let column = 0; column < cols; column += 1) {
-            const current = line.getCell(column, cell);
-            if (!current || current.getWidth() === 0)
-                continue;
-            let fg = cellColor(current, true, profile);
-            let bg = cellColor(current, false, profile);
-            if (current.isInverse())
-                [fg, bg] = [bg, fg];
-            const x = offset.x + cellSize.width * column;
-            const left = Math.floor(x);
-            const top = Math.floor(y - cellSize.height / 2);
-            const width = Math.ceil(cellSize.width * current.getWidth());
-            const height = Math.ceil(cellSize.height);
-            if (bg !== profile.background) {
-                ctx.globalAlpha = 1;
-                ctx.fillStyle = bg;
-                ctx.fillRect(left, top, width, height);
-            }
-            const point = (viewportY + row) * cols + column;
-            if (this.selection && point >= Math.min(selectionStart, selectionEnd) && point <= Math.max(selectionStart, selectionEnd)) {
-                ctx.globalAlpha = 1;
-                ctx.fillStyle = 'rgba(125, 210, 255, 0.42)';
-                ctx.fillRect(left, top, width, height);
-            }
-            const highlightEntry = lineTextHighlights.find((entry) => column >= entry.range.startColumn && column < entry.range.endColumn);
-            if (highlightEntry) {
-                const highlightAlpha = highlightEntry.index === this.activeTextHighlight ? .78 : .34;
-                ctx.globalAlpha = 1;
-                ctx.fillStyle = highlightEntry.index === this.activeTextHighlight ? 'rgba(255, 208, 92, 0.78)' : 'rgba(255, 208, 92, 0.34)';
-                ctx.fillRect(left, top, width, height);
-                fg = accessibleTextColor(fg, blendColor(bg, '#ffd05c', highlightAlpha));
-            }
-            if (column === cursorColumn && cursorColor) {
-                ctx.globalAlpha = 1;
-                ctx.fillStyle = cursorColor;
-                ctx.fillRect(left, top + 1, cellSize.width, Math.max(1, height - 2));
-                fg = accessibleTextColor(fg, cursorColor);
-            }
-            const chars = current.getChars();
-            const invisible = current.isInvisible();
-            const bold = cellAttribute(current, 'isBold');
-            const italic = cellAttribute(current, 'isItalic');
-            const underline = cellAttribute(current, 'isUnderline');
-            const strikethrough = cellAttribute(current, 'isStrikethrough');
-            const overline = cellAttribute(current, 'isOverline');
-            if (!invisible && (chars || underline || strikethrough || overline)) {
-                ctx.globalAlpha = current.isDim() ? .6 : 1;
-                ctx.fillStyle = fg;
-                if (chars) {
-                    ctx.font = `${italic ? 'italic ' : ''}${bold ? 'bold ' : ''}${baseFont}`;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(0, rowTop, this.sourceCanvas.width, rowHeight);
+        ctx.clip();
+        try {
+            const selectionStart = this.selection ? this.selection.start.row * cols + this.selection.start.column : -1;
+            const selectionEnd = this.selection ? this.selection.end.row * cols + this.selection.end.column : -1;
+            const lineTextHighlights = this.textHighlightsByLine.get(viewportY + row) ?? [];
+            for (let column = 0; column < cols; column += 1) {
+                const current = line.getCell(column, cell);
+                if (!current || current.getWidth() === 0)
+                    continue;
+                let fg = cellColor(current, true, profile);
+                let bg = cellColor(current, false, profile);
+                if (current.isInverse())
+                    [fg, bg] = [bg, fg];
+                const x = offset.x + cellSize.width * column;
+                const left = Math.floor(x);
+                const top = Math.floor(y - cellSize.height / 2);
+                const width = Math.ceil(cellSize.width * current.getWidth());
+                const height = Math.ceil(cellSize.height);
+                if (bg !== profile.background) {
+                    ctx.globalAlpha = 1;
+                    ctx.fillStyle = bg;
+                    ctx.fillRect(left, top, width, height);
                 }
-                if (chars) {
-                    if (!drawContinuousVertical(ctx, chars, x, top, cellSize))
-                        ctx.fillText(chars, x, y, width);
+                const point = (viewportY + row) * cols + column;
+                if (this.selection && point >= Math.min(selectionStart, selectionEnd) && point <= Math.max(selectionStart, selectionEnd)) {
+                    ctx.globalAlpha = 1;
+                    ctx.fillStyle = 'rgba(125, 210, 255, 0.42)';
+                    ctx.fillRect(left, top, width, height);
                 }
-                if (overline)
-                    ctx.fillRect(left, top, width, 1);
-                if (strikethrough)
-                    ctx.fillRect(left, top + Math.floor(height / 2), width, 1);
-                if (underline)
-                    ctx.fillRect(left, top + height - 1, width, 1);
+                const highlightEntry = lineTextHighlights.find((entry) => column >= entry.range.startColumn && column < entry.range.endColumn);
+                if (highlightEntry) {
+                    const highlightAlpha = highlightEntry.index === this.activeTextHighlight ? .78 : .34;
+                    ctx.globalAlpha = 1;
+                    ctx.fillStyle = highlightEntry.index === this.activeTextHighlight ? 'rgba(255, 208, 92, 0.78)' : 'rgba(255, 208, 92, 0.34)';
+                    ctx.fillRect(left, top, width, height);
+                    fg = accessibleTextColor(fg, blendColor(bg, '#ffd05c', highlightAlpha));
+                }
+                if (column === cursorColumn && cursorColor) {
+                    ctx.globalAlpha = 1;
+                    ctx.fillStyle = cursorColor;
+                    ctx.fillRect(left, top + 1, cellSize.width, Math.max(1, height - 2));
+                    fg = accessibleTextColor(fg, cursorColor);
+                }
+                const chars = current.getChars();
+                const invisible = current.isInvisible();
+                const bold = cellAttribute(current, 'isBold');
+                const italic = cellAttribute(current, 'isItalic');
+                const underline = cellAttribute(current, 'isUnderline');
+                const strikethrough = cellAttribute(current, 'isStrikethrough');
+                const overline = cellAttribute(current, 'isOverline');
+                if (!invisible && (chars || underline || strikethrough || overline)) {
+                    ctx.globalAlpha = current.isDim() ? .6 : 1;
+                    ctx.fillStyle = fg;
+                    if (chars) {
+                        ctx.font = `${italic ? 'italic ' : ''}${bold ? 'bold ' : ''}${baseFont}`;
+                    }
+                    if (chars) {
+                        if (!drawContinuousVertical(ctx, chars, x, top, cellSize))
+                            ctx.fillText(chars, x, y, width);
+                    }
+                    if (overline)
+                        ctx.fillRect(left, top, width, 1);
+                    if (strikethrough)
+                        ctx.fillRect(left, top + Math.floor(height / 2), width, 1);
+                    if (underline)
+                        ctx.fillRect(left, top + height - 1, width, 1);
+                }
             }
+        }
+        finally {
+            ctx.restore();
         }
     }
     dispose() { this.cancelScroll(); this.disposables.forEach((item) => item.dispose()); this.disposables = []; this.terminal = null; this.rowSignatures = []; this.snapshotBuffer = null; this.cursorRow = null; this.lastCursorPhase = -1; this.lastCursorMoveTime = 0; this.lastCursorX = -1; this.lastCursorY = -1; this.cursorMoved = false; }
