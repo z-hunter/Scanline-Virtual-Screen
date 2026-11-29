@@ -16,6 +16,7 @@ export function profileToRenderSettings(profile) {
         cursorStyle: profile.terminal.cursorStyle,
         cursorBlink: profile.terminal.cursorBlink,
         cursorBrightness: profile.terminal.cursorBrightness,
+        seamlessPseudographics: profile.terminal.seamlessPseudographics ?? true,
     };
 }
 export function profileFromRenderSettings(settings, modeId) {
@@ -35,6 +36,7 @@ export function profileFromRenderSettings(settings, modeId) {
             cursorStyle: settings.cursorStyle,
             cursorBlink: settings.cursorBlink,
             cursorBrightness: settings.cursorBrightness,
+            seamlessPseudographics: settings.seamlessPseudographics ?? true,
         },
         crt: crt,
     };
@@ -100,6 +102,8 @@ function normalizeTerminalSettings(source, fallback) {
     if (typeof source.cursorBlink === 'boolean')
         result.cursorBlink = source.cursorBlink;
     result.cursorBrightness = numberValue(source.cursorBrightness, result.cursorBrightness, 0, 1);
+    if (typeof source.seamlessPseudographics === 'boolean')
+        result.seamlessPseudographics = source.seamlessPseudographics;
     return result;
 }
 export function normalizeProfile(input, fallback = defaultScreenProfile(), availableModes = []) {
@@ -131,6 +135,7 @@ function terminalToRender(terminal) {
         cursorStyle: terminal.cursorStyle,
         cursorBlink: terminal.cursorBlink,
         cursorBrightness: terminal.cursorBrightness,
+        seamlessPseudographics: terminal.seamlessPseudographics,
     };
 }
 export function profileToJSON(profile) { return JSON.stringify(profile); }

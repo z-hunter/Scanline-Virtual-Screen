@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_CRT_SETTINGS } from '../src/core/defaults';
-import { defaultScreenProfile, normalizeProfile, profileFromLegacyPreset, profileToJSON, profileToRenderSettings } from '../src/core/profile';
+import { defaultScreenProfile, legacyPresetFromProfile, normalizeProfile, profileFromLegacyPreset, profileToJSON, profileToRenderSettings, type ScreenProfile } from '../src/core/profile';
+import { BUILT_IN_PROFILES } from '../src/presets/builtins';
 
 describe('ScreenProfile', () => {
   it('normalizes the legacy preset into the canonical shape', () => {
@@ -36,5 +37,21 @@ describe('ScreenProfile', () => {
     expect(profile?.terminal.colorProfile).toBe('lua:users');
     const invalid = normalizeProfile({ schemaVersion: 1, virtualScreen: {}, terminal: { colorProfile: 'custom-profile' }, crt: {} }, defaultScreenProfile());
     expect(invalid?.terminal.colorProfile).toBe(defaultScreenProfile().terminal.colorProfile);
+  });
+
+  it('defaults seamless pseudographics on for migrated profiles and preserves explicit false', () => {
+    expect(defaultScreenProfile().terminal.seamlessPseudographics).toBe(true);
+    expect(Object.values(BUILT_IN_PROFILES).every((profile) => profile.terminal.seamlessPseudographics)).toBe(true);
+    const legacy = profileFromLegacyPreset({ version: 1, resolution: '640x480', crt: DEFAULT_CRT_SETTINGS });
+    expect(legacy.terminal.seamlessPseudographics).toBe(true);
+    const oldTypedProfile: ScreenProfile = structuredClone(legacy);
+    delete oldTypedProfile.terminal.seamlessPseudographics;
+    expect(profileToRenderSettings(oldTypedProfile).seamlessPseudographics).toBe(true);
+    const canonical = normalizeProfile({ ...legacy, terminal: { ...legacy.terminal, seamlessPseudographics: false } });
+    expect(canonical?.terminal.seamlessPseudographics).toBe(false);
+    expect(profileToRenderSettings(canonical!).seamlessPseudographics).toBe(false);
+    expect(profileFromLegacyPreset(legacyPresetFromProfile(canonical!)).terminal.seamlessPseudographics).toBe(false);
+    const oldShape = profileFromLegacyPreset({ version: 1, resolution: '640x480', crt: { ...DEFAULT_CRT_SETTINGS, seamlessPseudographics: false } });
+    expect(oldShape.terminal.seamlessPseudographics).toBe(false);
   });
 });

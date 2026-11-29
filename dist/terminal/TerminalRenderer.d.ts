@@ -61,6 +61,7 @@ export declare class TerminalRenderer {
     private activeTextHighlight;
     private dirty;
     private fullDirty;
+    private lastSeamlessPseudographics;
     private focused;
     private rowSignatures;
     private snapshotBuffer;

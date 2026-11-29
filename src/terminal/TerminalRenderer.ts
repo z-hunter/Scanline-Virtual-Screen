@@ -1,6 +1,7 @@
 import type { IBufferCell, Terminal } from '@xterm/xterm';
 import type { CRTSettings } from '../core/CRTFilter.js';
 import { colorProfile, profileColor, remapLegacyRgb, type TerminalColorProfile } from '../core/color-profiles.js';
+import { clearPseudographicCache, drawSeamlessPseudographic } from './pseudographics.js';
 
 export type CopyPoint = { row: number; column: number };
 export type CopySelection = { start: CopyPoint; end: CopyPoint };
@@ -45,6 +46,7 @@ export function loadCanvasFont(family: string, bytes: number[]): Promise<void> {
         if (parts[1] === family || parts[2] === family || key.endsWith(`:${family}`)) fontMetricsCache.delete(key);
       }
       boxDrawingProfileCache.clear();
+      clearPseudographicCache();
     });
     loadedFontFaces.set(family, loading);
     void loading.catch(() => loadedFontFaces.delete(family));
@@ -223,6 +225,7 @@ export class TerminalRenderer {
   private activeTextHighlight = -1;
   private dirty = true;
   private fullDirty = true;
+  private lastSeamlessPseudographics: boolean | null = null;
   private focused = true;
   private rowSignatures: string[] = [];
   private snapshotBuffer: unknown = null;
@@ -406,6 +409,9 @@ export class TerminalRenderer {
   draw(time: number, settings: CRTSettings): boolean {
     const source = this.sourceCanvas; const terminal = this.terminal;
     if (!terminal) return false;
+    const seamlessPseudographics = settings.seamlessPseudographics !== false;
+    if (this.lastSeamlessPseudographics !== null && seamlessPseudographics !== this.lastSeamlessPseudographics) this.markDirty();
+    this.lastSeamlessPseudographics = seamlessPseudographics;
     const buffer = terminal.buffer.active;
     if (this.snapshotBuffer !== buffer) {
       this.cancelScroll();
@@ -450,7 +456,7 @@ export class TerminalRenderer {
     ctx.globalAlpha = 1; ctx.fillStyle = profile.background; if (this.fullDirty) ctx.fillRect(0, 0, source.width, source.height); ctx.font = baseFont; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
     const cursorStyle = terminal.options.cursorStyle ?? settings.cursorStyle ?? 'block';
     const cursorColor = cursorStyle === 'block' ? brightenColor(profile.cursor ?? profile.foreground, settings.cursorBrightness ?? 0) : null;
-    for (const row of changedRows) this.drawRow(ctx, buffer.getLine(buffer.viewportY + row), row, terminal.cols, buffer.viewportY, cell, profile, offset, cellSize, baseFont, row === nextCursorRow ? cursorColor : null, buffer.cursorX);
+    for (const row of changedRows) this.drawRow(ctx, buffer.getLine(buffer.viewportY + row), row, terminal.cols, buffer.viewportY, cell, profile, offset, cellSize, baseFont, seamlessPseudographics, row === nextCursorRow ? cursorColor : null, buffer.cursorX);
     if (nextSignatures.length) { this.sourceLuma = terminalAverageLuma(terminal, profile, { width: source.width, height: source.height, cellWidth: cellSize.width, cellHeight: cellSize.height, padding: terminalPadding(source.width, source.height) }); this.hasMeasuredSourceLuma = true; }
     this.rowSignatures = nextSignatures.length ? nextSignatures : this.rowSignatures; this.cursorRow = nextCursorRow; this.lastCursorPhase = cursorPhase; this.dirty = false; this.fullDirty = false;
     if (this.scrollTransition) this.composeTerminal(this.scrollTargetCanvas); else this.composeTerminal(this.compositedCanvas);
@@ -524,7 +530,7 @@ export class TerminalRenderer {
     for (let column = 0; column < cols; column += 1) { const current = line.getCell(column, cell); if (!current) { signature += ';'; continue; } const chars = current.getChars(); const attributes = CELL_ATTRIBUTES.map((attribute) => Number(cellAttribute(current, attribute))).join(''); const colors = `${current.getFgColor()},${current.getBgColor()},${Number(current.isFgRGB())}${Number(current.isBgRGB())}${Number(current.isFgPalette())}${Number(current.isBgPalette())},${Number(current.isInverse())}`; signature += `${chars.length}:${chars},${current.getWidth()},${colors}${Number(current.isDim())}${attributes}${Number(current.isInvisible())};`; }
     return signature;
   }
-  private drawRow(ctx: CanvasRenderingContext2D, line: BufferLine | undefined, row: number, cols: number, viewportY: number, cell: IBufferCell, profile: TerminalColorProfile, offset: { x: number; y: number }, cellSize: { width: number; height: number }, baseFont: string, cursorColor: string | null, cursorColumn: number): void {
+  private drawRow(ctx: CanvasRenderingContext2D, line: BufferLine | undefined, row: number, cols: number, viewportY: number, cell: IBufferCell, profile: TerminalColorProfile, offset: { x: number; y: number }, cellSize: { width: number; height: number }, baseFont: string, seamlessPseudographics: boolean, cursorColor: string | null, cursorColumn: number): void {
     const y = offset.y + cellSize.height * (row + .5); const rowTop = Math.floor(y - cellSize.height / 2); const rowHeight = Math.ceil(cellSize.height);
     ctx.globalAlpha = 1; ctx.fillStyle = profile.background; ctx.fillRect(0, rowTop, this.sourceCanvas.width, rowHeight); if (!line) return;
     ctx.save(); ctx.beginPath(); ctx.rect(0, rowTop, this.sourceCanvas.width, rowHeight); ctx.clip();
@@ -534,7 +540,10 @@ export class TerminalRenderer {
     for (let column = 0; column < cols; column += 1) {
       const current = line.getCell(column, cell); if (!current || current.getWidth() === 0) continue; let fg = cellColor(current, true, profile); let bg = cellColor(current, false, profile); if (current.isInverse()) [fg, bg] = [bg, fg]; const x = offset.x + cellSize.width * column; const left = Math.floor(x); const top = Math.floor(y - cellSize.height / 2); const width = Math.ceil(cellSize.width * current.getWidth()); const height = Math.ceil(cellSize.height); if (bg !== profile.background) { ctx.globalAlpha = 1; ctx.fillStyle = bg; ctx.fillRect(left, top, width, height); } const point = (viewportY + row) * cols + column; if (this.selection && point >= Math.min(selectionStart, selectionEnd) && point <= Math.max(selectionStart, selectionEnd)) { ctx.globalAlpha = 1; ctx.fillStyle = 'rgba(125, 210, 255, 0.42)'; ctx.fillRect(left, top, width, height); } const highlightEntry = lineTextHighlights.find((entry) => column >= entry.range.startColumn && column < entry.range.endColumn); if (highlightEntry) { const highlightAlpha = highlightEntry.index === this.activeTextHighlight ? .78 : .34; ctx.globalAlpha = 1; ctx.fillStyle = highlightEntry.index === this.activeTextHighlight ? 'rgba(255, 208, 92, 0.78)' : 'rgba(255, 208, 92, 0.34)'; ctx.fillRect(left, top, width, height); fg = accessibleTextColor(fg, blendColor(bg, '#ffd05c', highlightAlpha)); } if (column === cursorColumn && cursorColor) { ctx.globalAlpha = 1; ctx.fillStyle = cursorColor; ctx.fillRect(left, top + 1, cellSize.width, Math.max(1, height - 2)); fg = accessibleTextColor(fg, cursorColor); } const chars = current.getChars(); const invisible = current.isInvisible(); const bold = cellAttribute(current, 'isBold'); const italic = cellAttribute(current, 'isItalic'); const underline = cellAttribute(current, 'isUnderline'); const strikethrough = cellAttribute(current, 'isStrikethrough'); const overline = cellAttribute(current, 'isOverline'); if (!invisible && (chars || underline || strikethrough || overline)) {
         ctx.globalAlpha = current.isDim() ? .6 : 1; ctx.fillStyle = fg; if (chars) { ctx.font = `${italic ? 'italic ' : ''}${bold ? 'bold ' : ''}${baseFont}`; }
-        if (chars) { if (!drawContinuousVertical(ctx, chars, x, top, cellSize)) ctx.fillText(chars, x, y, width); }
+        if (chars) {
+          const drawn = seamlessPseudographics && (drawContinuousVertical(ctx, chars, x, top, cellSize) || drawSeamlessPseudographic(ctx, chars, x, top, cellSize, Math.floor(top)));
+          if (!drawn) ctx.fillText(chars, x, y, width);
+        }
         if (overline) ctx.fillRect(left, top, width, 1);
         if (strikethrough) ctx.fillRect(left, top + Math.floor(height / 2), width, 1);
         if (underline) ctx.fillRect(left, top + height - 1, width, 1);

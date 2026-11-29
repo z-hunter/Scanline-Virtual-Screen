@@ -72,6 +72,7 @@ export interface CRTSettings {
     cursorStyle: CursorStyle;
     cursorBlink: boolean;
     cursorBrightness: number;
+    seamlessPseudographics?: boolean;
 }
 export declare function crtEffectMask(settings: Pick<CRTSettings, 'persistence' | 'bloom' | 'glow' | 'imperfectSignal' | 'humBar' | 'channelSwitchEffect'> & Partial<Pick<CRTSettings, 'ambientGlassLight' | 'bezelHighlight' | 'bezelGlow' | 'bezelGlowMode' | 'reflexBar' | 'reflexBarEnabled'>>): number;
 export declare class CRTFilter {

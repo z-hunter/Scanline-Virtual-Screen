@@ -1,6 +1,6 @@
 import type { CRTSettings, CursorStyle } from './CRTFilter.js';
 import { type ColorProfileId } from './color-profiles.js';
-type TerminalKeys = 'colorProfile' | 'consoleFont' | 'fallbackFont' | 'consoleFontSize' | 'cellWidthAdjustment' | 'cellHeightAdjustment' | 'cursorStyle' | 'cursorBlink' | 'cursorBrightness';
+type TerminalKeys = 'colorProfile' | 'consoleFont' | 'fallbackFont' | 'consoleFontSize' | 'cellWidthAdjustment' | 'cellHeightAdjustment' | 'cursorStyle' | 'cursorBlink' | 'cursorBrightness' | 'seamlessPseudographics';
 export type TerminalSettings = {
     colorProfile: ColorProfileId;
     fontFamily: string;
@@ -11,6 +11,7 @@ export type TerminalSettings = {
     cursorStyle: CursorStyle;
     cursorBlink: boolean;
     cursorBrightness: number;
+    seamlessPseudographics?: boolean;
 };
 export type CRTVisualSettings = Omit<CRTSettings, TerminalKeys>;
 export type ScreenProfile = {
@@ -37,6 +38,7 @@ export type RenderSettings = CRTVisualSettings & {
     cursorStyle: CursorStyle;
     cursorBlink: boolean;
     cursorBrightness: number;
+    seamlessPseudographics?: boolean;
 };
 export declare function profileToRenderSettings(profile: ScreenProfile): RenderSettings;
 export declare function profileFromRenderSettings(settings: RenderSettings, modeId: string): ScreenProfile;

@@ -2,7 +2,7 @@ import type { CRTSettings, CursorStyle } from './CRTFilter.js';
 import { DEFAULT_CRT_SETTINGS } from './defaults.js';
 import { isColorProfile, type ColorProfileId } from './color-profiles.js';
 
-type TerminalKeys = 'colorProfile' | 'consoleFont' | 'fallbackFont' | 'consoleFontSize' | 'cellWidthAdjustment' | 'cellHeightAdjustment' | 'cursorStyle' | 'cursorBlink' | 'cursorBrightness';
+type TerminalKeys = 'colorProfile' | 'consoleFont' | 'fallbackFont' | 'consoleFontSize' | 'cellWidthAdjustment' | 'cellHeightAdjustment' | 'cursorStyle' | 'cursorBlink' | 'cursorBrightness' | 'seamlessPseudographics';
 
 export type TerminalSettings = {
   colorProfile: ColorProfileId;
@@ -14,6 +14,7 @@ export type TerminalSettings = {
   cursorStyle: CursorStyle;
   cursorBlink: boolean;
   cursorBrightness: number;
+  seamlessPseudographics?: boolean;
 };
 
 export type CRTVisualSettings = Omit<CRTSettings, TerminalKeys>;
@@ -37,6 +38,7 @@ export type RenderSettings = CRTVisualSettings & {
   cursorStyle: CursorStyle;
   cursorBlink: boolean;
   cursorBrightness: number;
+  seamlessPseudographics?: boolean;
 };
 
 const terminalKeys = new Set<TerminalKeys>([
@@ -56,6 +58,7 @@ export function profileToRenderSettings(profile: ScreenProfile): RenderSettings 
     cursorStyle: profile.terminal.cursorStyle,
     cursorBlink: profile.terminal.cursorBlink,
     cursorBrightness: profile.terminal.cursorBrightness,
+    seamlessPseudographics: profile.terminal.seamlessPseudographics ?? true,
   };
 }
 
@@ -75,6 +78,7 @@ export function profileFromRenderSettings(settings: RenderSettings, modeId: stri
       cursorStyle: settings.cursorStyle,
       cursorBlink: settings.cursorBlink,
       cursorBrightness: settings.cursorBrightness,
+      seamlessPseudographics: settings.seamlessPseudographics ?? true,
     },
     crt: crt as CRTVisualSettings,
   };
@@ -135,6 +139,7 @@ function normalizeTerminalSettings(source: Record<string, unknown>, fallback: Te
   if (source.cursorStyle === 'block' || source.cursorStyle === 'underline' || source.cursorStyle === 'bar') result.cursorStyle = source.cursorStyle;
   if (typeof source.cursorBlink === 'boolean') result.cursorBlink = source.cursorBlink;
   result.cursorBrightness = numberValue(source.cursorBrightness, result.cursorBrightness, 0, 1);
+  if (typeof source.seamlessPseudographics === 'boolean') result.seamlessPseudographics = source.seamlessPseudographics;
   return result;
 }
 
@@ -166,6 +171,7 @@ function terminalToRender(terminal: TerminalSettings): Pick<RenderSettings, Term
     cursorStyle: terminal.cursorStyle,
     cursorBlink: terminal.cursorBlink,
     cursorBrightness: terminal.cursorBrightness,
+    seamlessPseudographics: terminal.seamlessPseudographics,
   };
 }
 

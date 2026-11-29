@@ -121,6 +121,7 @@ export function TerminalSettingsSection({ value, fonts, onChange, smoothScrollin
           {value.terminal.colorProfile.startsWith('lua:') && !customProfiles.some((profile) => profile.id === value.terminal.colorProfile) && <option value={value.terminal.colorProfile}>Missing palette ({value.terminal.colorProfile})</option>}
         </optgroup>}
       </select></label>
+      <Switch label="Seamless pseudographics" checked={value.terminal.seamlessPseudographics !== false} onChange={(seamlessPseudographics) => update({ seamlessPseudographics })} />
       <div className="svs-font-row font-control-row">
         <label className="svs-field resolution-control font-name-control">Console font<select value={value.terminal.fontFamily} onChange={(event) => update({ fontFamily: event.target.value })}>{!fonts.includes(value.terminal.fontFamily) && <option value={value.terminal.fontFamily}>{value.terminal.fontFamily} (fallback)</option>}{fonts.map((font) => <option key={font} value={font}>{font}</option>)}</select></label>
         <label className="svs-field resolution-control font-size-control">Size<input type="number" min={6} max={32} step={1} value={fontSizeInput} onChange={(event) => { const next = event.target.value; setFontSizeInput(next); const parsed = /^[+-]?\d+$/.test(next.trim()) ? Number(next) : NaN; if (parsed >= 6 && parsed <= 32) update({ fontSize: parsed }); }} onBlur={commitFontSize} onKeyDown={(event) => { if (event.key === 'Enter') commitFontSize(); }} /></label>

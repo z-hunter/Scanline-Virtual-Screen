@@ -73,6 +73,8 @@ type ScreenOverlay = {
 
 `TerminalRenderer` binds an xterm `Terminal`, tracks dirty rows, and paints its source canvas. It is an optional source adapter, not part of the core render loop contract.
 
+`CRTSettings.seamlessPseudographics` defaults to enabled. The renderer uses the active font raster to preserve box-drawing junctions while extending their arms to cell edges; dashed horizontal lines retain their font pattern, shade blocks repeat two native font rows, and `█` fills the cell. Set it to `false` to draw pseudographic characters through the font unchanged.
+
 Hosts that combine `VirtualScreenRenderer` with `TerminalRenderer` should copy `screen.rasterScale` to `terminalRenderer.setRasterScale()` after each rendered frame so terminal and overlay hit tests follow the visible breathing expansion.
 
 Smooth scrolling is explicit: `beginBufferScroll(fromViewportY, toViewportY)` animates a normal-buffer viewport, while `beginRegionScroll({ deltaRows, topRow, bottomRow })` animates a host-selected region in either buffer. SVS validates row bounds and animates the supplied operation; it does not infer scrolling from screen contents. `cancelScroll()`, `consumeScrollStart()`, and `isScrollAnimating` expose lifecycle state.
@@ -84,7 +86,7 @@ Exported helpers include `terminalDimensions`, `fontCellSize`, `canvasFont`, ter
 All React sections are controlled. They receive current host state and emit whole updated values; they do not access storage or create a renderer.
 
 - `DisplaySettingsSection({ value, modes, onChange })` — virtual mode, independent anti-moiré output resolve, and source pixel smoothing.
-- `TerminalSettingsSection({ value, fonts, onChange, smoothScrolling? })` — built-in and registered user ANSI profiles, font, cell metrics, cursor, and optional host-owned scroll controls.
+- `TerminalSettingsSection({ value, fonts, onChange, smoothScrolling? })` — built-in and registered user ANSI profiles, font, cell metrics, cursor, seamless pseudographics, and optional host-owned scroll controls.
 - `AdvancedCRTSettingsSection({ value, onChange })` — the complete CRT panel; `CRTSettingsSection` remains its compatibility alias.
 - `PresetSettingsSection({ value, names, disabled?, onNameChange, onLoad, onSave })`
 - `Knob`, `Switch`, `SegmentedControl`, and `formatValue` for a host's adjacent settings.

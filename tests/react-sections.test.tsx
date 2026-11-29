@@ -37,9 +37,12 @@ describe('controlled display section', () => {
     expect(next.crt.antiAliasedPixels).toBe(!profile.crt.antiAliasedPixels);
     act(() => pixelSmoothing.click());
     expect(next.crt.pixelSmoothing).toBe(!profile.crt.pixelSmoothing);
-    const smoothToggle = Array.from(element.querySelectorAll('.terminal-section input[type="checkbox"]')).at(0) as HTMLInputElement;
+    const smoothToggle = Array.from(element.querySelectorAll('.terminal-section input[type="checkbox"]')).find((input) => input.closest('label')?.textContent?.includes('Smooth terminal scrolling')) as HTMLInputElement;
     act(() => smoothToggle.click());
     expect(smooth).toBe(true);
+    const pseudoToggle = Array.from(element.querySelectorAll('.terminal-section input[type="checkbox"]')).find((input) => input.closest('label')?.textContent?.includes('Seamless pseudographics')) as HTMLInputElement;
+    act(() => pseudoToggle.click());
+    expect(next.terminal.seamlessPseudographics).toBe(false);
     const colorMode = element.querySelector('[data-testid="color-mode-select"]') as HTMLSelectElement;
     act(() => { colorMode.value = 'green'; colorMode.dispatchEvent(new Event('change', { bubbles: true })); });
     expect(next.crt.colorMode).toBe('green');
