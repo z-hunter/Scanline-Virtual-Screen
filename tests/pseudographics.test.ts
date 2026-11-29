@@ -4,23 +4,67 @@ import { drawSeamlessPseudographic } from '../src/terminal/pseudographics.js';
 afterEach(() => vi.restoreAllMocks());
 
 describe('seamless pseudographics', () => {
-  it('extends only the native arms of a corner while keeping its junction raster', () => {
-    const alpha = new Uint8ClampedArray(8 * 8 * 4);
-    for (let y = 3; y <= 4; y++) for (let x = 3; x < 8; x++) alpha[(y * 8 + x) * 4 + 3] = 255;
-    for (let y = 3; y < 8; y++) for (let x = 3; x <= 4; x++) alpha[(y * 8 + x) * 4 + 3] = 255;
+  it('extends one coherent corner profile and does not turn stray antialias into a ghost stem', () => {
+    const alpha = new Uint8ClampedArray(16 * 16 * 4);
+    for (let y = 7; y <= 8; y++) for (let x = 7; x <= 13; x++) alpha[(y * 16 + x) * 4 + 3] = 255;
+    for (let y = 7; y <= 13; y++) for (let x = 7; x <= 8; x++) alpha[(y * 16 + x) * 4 + 3] = 255;
+    alpha[(14 * 16 + 10) * 4 + 3] = 64;
     const fillText = vi.fn();
     const sample = { font: '', textAlign: '', textBaseline: '', fillStyle: '', fillText, getImageData: () => ({ data: alpha }) };
     vi.spyOn(document, 'createElement').mockReturnValue({ width: 0, height: 0, getContext: () => sample } as unknown as HTMLCanvasElement);
     const fillRect = vi.fn();
     const ctx = { font: '16px test', fillStyle: '#fff', globalAlpha: 1, fillRect } as unknown as CanvasRenderingContext2D;
 
-    expect(drawSeamlessPseudographic(ctx, '┌', 10, 20, { width: 8, height: 8 }, 20)).toBe(true);
+    expect(drawSeamlessPseudographic(ctx, '┌', 10, 20, { width: 16, height: 16 }, 20)).toBe(true);
 
-    expect(fillText).toHaveBeenCalledWith('┌', .0, 4);
-    expect(fillRect).toHaveBeenCalledWith(13, 23, 5, 2);
-    expect(fillRect).toHaveBeenCalledWith(13, 25, 2, 3);
-    expect(fillRect).not.toHaveBeenCalledWith(10, 23, 3, 1);
-    expect(fillRect).not.toHaveBeenCalledWith(13, 20, 1, 3);
+    expect(fillText).toHaveBeenCalledWith('┌', .0, 8);
+    expect(fillRect).toHaveBeenCalledWith(17, 27, 9, 2);
+    expect(fillRect).toHaveBeenCalledWith(17, 29, 2, 7);
+    expect(fillRect.mock.calls.some(([x, y, width, height]) => x <= 20 && x + width > 20 && y <= 34 && y + height > 34)).toBe(false);
+    expect(fillRect.mock.calls.some(([x, y, width, height]) => x <= 20 && x + width > 20 && y <= 35 && y + height > 35)).toBe(false);
+    expect(fillRect).not.toHaveBeenCalledWith(10, 27, 7, 1);
+    expect(fillRect).not.toHaveBeenCalledWith(17, 20, 1, 7);
+  });
+
+  it.each(['─', '━', '═'])('repeats a native center-column profile across %s without a join dip', (chars) => {
+    const alpha = new Uint8ClampedArray(24 * 16 * 4);
+    for (let x = 0; x < 24; x++) alpha[(7 * 24 + x) * 4 + 3] = x === 8 ? 192 : 48;
+    const sample = { font: '', textAlign: '', textBaseline: '', fillStyle: '', fillText: vi.fn(), getImageData: () => ({ data: alpha }) };
+    vi.spyOn(document, 'createElement').mockReturnValue({ width: 0, height: 0, getContext: () => sample } as unknown as HTMLCanvasElement);
+    const opacities: number[] = []; const ctx = { font: '16px test', fillStyle: '#fff', globalAlpha: 1, measureText: () => ({ width: 16 }), fillRect: vi.fn(() => opacities.push(ctx.globalAlpha)) } as unknown as CanvasRenderingContext2D;
+
+    expect(drawSeamlessPseudographic(ctx, chars, 10, 20, { width: 24, height: 16 }, 20)).toBe(true);
+
+    expect(ctx.fillRect).toHaveBeenCalledWith(10, 27, 24, 1);
+    expect(opacities).toContain(192 / 255);
+    expect(ctx.fillRect.mock.calls.some(([x, y, width, height]) => y === 27 && (x !== 10 || width !== 24 || height !== 1))).toBe(false);
+  });
+
+  it('uses straight font profiles only at rounded-corner edges', () => {
+    const width = 8; const height = 12;
+    const bitmap = (points: Array<[number, number]>) => {
+      const data = new Uint8ClampedArray(width * height * 4);
+      for (const [x, y] of points) data[(y * width + x) * 4 + 3] = 255;
+      return data;
+    };
+    const rounded = bitmap([
+      ...[5, 6, 7].flatMap((y) => [4, 5, 6, 7].map((x) => [x, y] as [number, number])),
+      ...[6, 7, 8, 9, 10].flatMap((y) => [4, 5].map((x) => [x, y] as [number, number])),
+    ]);
+    const horizontal = bitmap([...[5, 6].flatMap((y) => Array.from({ length: width }, (_, x) => [x, y] as [number, number]))]);
+    const vertical = bitmap(Array.from({ length: height }, (_, y) => [[3, y] as [number, number], [4, y] as [number, number]]).flat());
+    let sampled = '';
+    const sample = { font: '', textAlign: '', textBaseline: '', fillStyle: '', fillText: vi.fn((chars: string) => { sampled = chars; }), getImageData: () => ({ data: ({ '╭': rounded, '─': horizontal, '│': vertical } as Record<string, Uint8ClampedArray>)[sampled] }) };
+    vi.spyOn(document, 'createElement').mockReturnValue({ width: 0, height: 0, getContext: () => sample } as unknown as HTMLCanvasElement);
+    const fillRect = vi.fn(); const ctx = { font: '16px test', fillStyle: '#fff', globalAlpha: 1, measureText: () => ({ width }), fillRect } as unknown as CanvasRenderingContext2D;
+
+    expect(drawSeamlessPseudographic(ctx, '╭', 10, 20, { width, height }, 20)).toBe(true);
+
+    const covers = (x: number, y: number) => fillRect.mock.calls.some(([left, top, w, h]) => x >= left && x < left + w && y >= top && y < top + h);
+    expect(covers(17, 25)).toBe(true);
+    expect(covers(17, 26)).toBe(true);
+    expect(covers(16, 27)).toBe(false);
+    expect(covers(13, 31)).toBe(true);
   });
 
   it('preserves native dash cadence, diagonals and unsupported characters', () => {

@@ -8,6 +8,7 @@ const CACHE_LIMIT = 512;
 const BOX_DRAWING = /^[\u2500-\u2570\u2574-\u257f]$/;
 const SHADE = /^[▓▒░]$/;
 const DASHED_HORIZONTAL = /^[\u2504\u2505\u2508\u2509\u254c\u254d]$/;
+const ROUNDED_CORNERS = new Set(['╭', '╮', '╯', '╰']);
 const LEFT = 1; const RIGHT = 2; const UP = 4; const DOWN = 8;
 const directions = new Map<string, number>();
 function directionRange(start: number, end: number, arms: number): void { for (let code = start; code <= end; code++) directions.set(String.fromCodePoint(code), arms); }
@@ -45,44 +46,74 @@ function raster(ctx: CanvasRenderingContext2D, chars: string, x: number, cell: {
   } catch { return cache(key, null); }
 }
 
+function fontAdvance(ctx: CanvasRenderingContext2D, chars: string): number | null {
+  const key = `${ctx.font}:${chars}`; let advance = advanceCache.get(key);
+  if (advance === undefined) {
+    advance = ctx.measureText(chars).width;
+    if (!(advance > 0)) return null;
+    if (advanceCache.size >= CACHE_LIMIT) advanceCache.delete(advanceCache.keys().next().value!);
+    advanceCache.set(key, advance);
+  }
+  return advance;
+}
+
 function runs(ctx: CanvasRenderingContext2D, chars: string, x: number, cell: { width: number; height: number }): RasterRun[] | null {
   const width = Math.max(1, Math.ceil(cell.width)); const height = Math.max(1, Math.ceil(cell.height));
   const cacheKey = `extended:${ctx.font}:${chars}:${width}:${height}:${(x - Math.floor(x)).toFixed(3)}`;
   if (extendedCache.has(cacheKey)) return extendedCache.get(cacheKey) ?? null;
   const data = raster(ctx, chars, x, cell);
   if (!data) return null;
-  const alphaAt = (px: number, py: number) => data[py * width + px] / 255;
-  const extended = new Uint8Array(width * height);
-  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) extended[y * width + x] = Math.round(alphaAt(x, y) * 255);
+  const extended = data.slice();
   const arms = directions.get(chars); if (!arms) return null;
-  const bandX = Math.max(1, Math.floor(width * .28)); const bandY = Math.max(1, Math.floor(height * .28));
-  const extendX = (right: boolean) => {
-    let sampled = false;
+  let roundedHorizontal: Uint8Array | null = null; let roundedVertical: Uint8Array | null = null;
+  if (ROUNDED_CORNERS.has(chars)) {
+    const horizontal = raster(ctx, '─', x, cell); const vertical = raster(ctx, '│', x, cell); const advance = fontAdvance(ctx, '─');
+    if (!horizontal || !vertical || advance === null) return null;
+    const phase = x - Math.floor(x); const center = Math.min(width - 1, Math.max(0, Math.floor(phase + Math.min(advance, width - phase) / 2)));
+    const midRow = Math.floor(height / 2); roundedHorizontal = new Uint8Array(height); roundedVertical = new Uint8Array(width);
+    for (let py = 0; py < height; py++) roundedHorizontal[py] = horizontal[py * width + center];
+    for (let px = 0; px < width; px++) roundedVertical[px] = vertical[midRow * width + px];
+    if (!roundedHorizontal.some(Boolean) || !roundedVertical.some(Boolean)) return null;
+  }
+
+  const continuousHorizontal = chars === '─' || chars === '━' || chars === '═';
+  if (continuousHorizontal) {
+    const advance = fontAdvance(ctx, chars); if (advance === null) return null;
+    const phase = x - Math.floor(x);
+    const center = Math.min(width - 1, Math.max(0, Math.floor(phase + Math.min(advance, width - phase) / 2)));
+    for (let y = 0; y < height; y++) extended.fill(data[y * width + center], y * width, (y + 1) * width);
+  }
+
+  const probes = (size: number, positive: boolean): [number, number] | null => {
+    if (size < 5) return null;
+    const inner = Math.floor(size * .22); const outer = Math.floor(size * .32);
+    if (inner === outer) { const point = positive ? size - 1 - inner : inner; return [point, point]; }
+    return positive ? [size - 1 - outer, size - 1 - inner] : [inner, outer];
+  };
+  const extendX = (right: boolean, reference?: Uint8Array) => {
+    const sample = probes(width, right); if (!sample) return false;
+    const [first, second] = sample; const edge = right ? second : first; let sampled = false;
     for (let y = 0; y < height; y++) {
-      let edge = -1;
-      if (right) { for (let px = width - 1; px >= width - bandX && edge < 0; px--) if (alphaAt(px, y)) edge = px; }
-      else { for (let px = 0; px < bandX && edge < 0; px++) if (alphaAt(px, y)) edge = px; }
-      if (edge < 0) continue;
-      sampled = true; const value = Math.round(alphaAt(edge, y) * 255);
-      if (right) for (let px = edge; px < width; px++) extended[y * width + px] = Math.max(extended[y * width + px], value);
-      else for (let px = 0; px <= edge; px++) extended[y * width + px] = Math.max(extended[y * width + px], value);
+      const value = reference ? reference[y] : Math.min(data[y * width + first], data[y * width + second]);
+      if (value) sampled = true;
+      if (right) for (let px = edge; px < width; px++) extended[y * width + px] = value;
+      else for (let px = 0; px <= edge; px++) extended[y * width + px] = value;
     }
     return sampled;
   };
-  const extendY = (bottom: boolean) => {
-    let sampled = false;
+  const extendY = (bottom: boolean, reference?: Uint8Array) => {
+    const sample = probes(height, bottom); if (!sample) return false;
+    const [first, second] = sample; const edge = bottom ? second : first; let sampled = false;
     for (let px = 0; px < width; px++) {
-      let edge = -1;
-      if (bottom) { for (let py = height - 1; py >= height - bandY && edge < 0; py--) if (alphaAt(px, py)) edge = py; }
-      else { for (let py = 0; py < bandY && edge < 0; py++) if (alphaAt(px, py)) edge = py; }
-      if (edge < 0) continue;
-      sampled = true; const value = Math.round(alphaAt(px, edge) * 255);
-      if (bottom) for (let py = edge; py < height; py++) extended[py * width + px] = Math.max(extended[py * width + px], value);
-      else for (let py = 0; py <= edge; py++) extended[py * width + px] = Math.max(extended[py * width + px], value);
+      const value = reference ? reference[px] : Math.min(data[first * width + px], data[second * width + px]);
+      if (value) sampled = true;
+      if (bottom) for (let py = edge; py < height; py++) extended[py * width + px] = value;
+      else for (let py = 0; py <= edge; py++) extended[py * width + px] = value;
     }
     return sampled;
   };
-  if (((arms & LEFT) && !extendX(false)) || ((arms & RIGHT) && !extendX(true)) || ((arms & UP) && !extendY(false)) || ((arms & DOWN) && !extendY(true))) {
+  const extensionArms = continuousHorizontal ? 0 : arms;
+  if (((extensionArms & LEFT) && !extendX(false, roundedHorizontal ?? undefined)) || ((extensionArms & RIGHT) && !extendX(true, roundedHorizontal ?? undefined)) || ((extensionArms & UP) && !extendY(false, roundedVertical ?? undefined)) || ((extensionArms & DOWN) && !extendY(true, roundedVertical ?? undefined))) {
     if (extendedCache.size >= CACHE_LIMIT) extendedCache.delete(extendedCache.keys().next().value!);
     extendedCache.set(cacheKey, null); return null;
   }
@@ -105,13 +136,7 @@ export function drawSeamlessPseudographic(ctx: CanvasRenderingContext2D, chars: 
   const width = Math.max(1, Math.ceil(cell.width)); const height = Math.max(1, Math.ceil(cell.height));
   if (chars === '█') { ctx.fillRect(Math.floor(x), top, width, height); return true; }
   if (DASHED_HORIZONTAL.test(chars)) {
-    const key = `${ctx.font}:${chars}`; let advance = advanceCache.get(key);
-    if (advance === undefined) {
-      advance = ctx.measureText(chars).width;
-      if (!(advance > 0)) return false;
-      if (advanceCache.size >= CACHE_LIMIT) advanceCache.delete(advanceCache.keys().next().value!);
-      advanceCache.set(key, advance);
-    }
+    const advance = fontAdvance(ctx, chars); if (advance === null) return false;
     ctx.save();
     try { ctx.translate(x, top + cell.height / 2); ctx.scale(cell.width / advance, 1); ctx.fillText(chars, 0, 0); }
     finally { ctx.restore(); }
