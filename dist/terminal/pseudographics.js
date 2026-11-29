@@ -293,6 +293,22 @@ export function drawSeamlessPseudographic(ctx, chars, x, top, cell, absoluteY) {
         ctx.fillRect(Math.floor(x), top, width, height);
         return true;
     }
+    if (chars === '▀' || chars === '▄') {
+        const split = Math.floor(height / 2);
+        const blockTop = chars === '▀' ? top : top + split;
+        const blockHeight = chars === '▀' ? split : height - split;
+        if (blockHeight > 0)
+            ctx.fillRect(Math.floor(x), blockTop, width, blockHeight);
+        return true;
+    }
+    if (chars === '▌' || chars === '▐') {
+        const split = Math.floor(width / 2);
+        const blockLeft = Math.floor(x) + (chars === '▌' ? 0 : split);
+        const blockWidth = chars === '▌' ? split : width - split;
+        if (blockWidth > 0)
+            ctx.fillRect(blockLeft, top, blockWidth, height);
+        return true;
+    }
     if (DASHED_HORIZONTAL.test(chars)) {
         const advance = fontAdvance(ctx, chars);
         if (advance === null)

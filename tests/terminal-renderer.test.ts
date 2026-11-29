@@ -260,6 +260,18 @@ describe('TerminalRenderer', () => {
     expect(context.fillText).toHaveBeenCalledWith('─', expect.any(Number), expect.any(Number), expect.any(Number));
   });
 
+  it.each(['▀', '▄', '▌', '▐'])('keeps native %s drawing when seamless pseudographics are disabled', (chars) => {
+    const context = { fillStyle: '', globalAlpha: 1, font: '', textAlign: 'left', textBaseline: 'middle', fillRect: vi.fn(), fillText: vi.fn(), save: vi.fn(), beginPath: vi.fn(), rect: vi.fn(), clip: vi.fn(), restore: vi.fn(), measureText: () => ({ width: 8, fontBoundingBoxAscent: 8, fontBoundingBoxDescent: 2 }) };
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as unknown as CanvasRenderingContext2D);
+    const cell = { getChars: () => chars, getWidth: () => 1, getFgColor: () => 0, getBgColor: () => 0, isFgRGB: () => false, isBgRGB: () => false, isFgPalette: () => false, isBgPalette: () => false, isInverse: () => false, isDim: () => false, isInvisible: () => false };
+    const terminal = { cols: 1, rows: 1, options: {}, buffer: { active: { viewportY: 0, baseY: 0, cursorX: 0, cursorY: 0, getNullCell: () => cell, getLine: () => ({ getCell: () => cell }) } }, onCursorMove: () => ({ dispose() {} }), onWriteParsed: () => ({ dispose() {} }), onScroll: () => ({ dispose() {} }) };
+    const renderer = new TerminalRenderer(); renderer.resizeSource(20, 20); renderer.bindTerminal(terminal as never);
+
+    renderer.draw(0, { ...DEFAULT_CRT_SETTINGS, seamlessPseudographics: false });
+
+    expect(context.fillText).toHaveBeenCalledWith(chars, expect.any(Number), expect.any(Number), expect.any(Number));
+  });
+
   it('keeps native vertical glyph drawing when seamless pseudographics are disabled', () => {
     const context = { fillStyle: '', globalAlpha: 1, font: '', textAlign: 'left', textBaseline: 'middle', fillRect: vi.fn(), fillText: vi.fn(), save: vi.fn(), beginPath: vi.fn(), rect: vi.fn(), clip: vi.fn(), restore: vi.fn(), measureText: () => ({ width: 8, fontBoundingBoxAscent: 8, fontBoundingBoxDescent: 2 }) };
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as unknown as CanvasRenderingContext2D);

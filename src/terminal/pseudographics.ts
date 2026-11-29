@@ -171,6 +171,20 @@ function runs(ctx: CanvasRenderingContext2D, chars: string, x: number, cell: { w
 export function drawSeamlessPseudographic(ctx: CanvasRenderingContext2D, chars: string, x: number, top: number, cell: { width: number; height: number }, absoluteY: number): boolean {
   const width = Math.max(1, Math.ceil(cell.width)); const height = Math.max(1, Math.ceil(cell.height));
   if (chars === '█') { ctx.fillRect(Math.floor(x), top, width, height); return true; }
+  if (chars === '▀' || chars === '▄') {
+    const split = Math.floor(height / 2);
+    const blockTop = chars === '▀' ? top : top + split;
+    const blockHeight = chars === '▀' ? split : height - split;
+    if (blockHeight > 0) ctx.fillRect(Math.floor(x), blockTop, width, blockHeight);
+    return true;
+  }
+  if (chars === '▌' || chars === '▐') {
+    const split = Math.floor(width / 2);
+    const blockLeft = Math.floor(x) + (chars === '▌' ? 0 : split);
+    const blockWidth = chars === '▌' ? split : width - split;
+    if (blockWidth > 0) ctx.fillRect(blockLeft, top, blockWidth, height);
+    return true;
+  }
   if (DASHED_HORIZONTAL.test(chars)) {
     const advance = fontAdvance(ctx, chars); if (advance === null) return false;
     ctx.save();

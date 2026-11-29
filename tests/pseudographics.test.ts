@@ -163,6 +163,53 @@ describe('seamless pseudographics', () => {
     expect(covers(8, 11)).toBe(false);
   });
 
+  it.each([
+    { glyph: '▀', height: 6, y: 20, blockHeight: 3 },
+    { glyph: '▄', height: 6, y: 23, blockHeight: 3 },
+    { glyph: '▀', height: 5, y: 20, blockHeight: 2 },
+    { glyph: '▄', height: 5, y: 22, blockHeight: 3 },
+  ])('fills the $glyph half across its cell at height $height', ({ glyph, height, y, blockHeight }) => {
+    const fillRect = vi.fn(); const fillText = vi.fn();
+    const ctx = { fillRect, fillText } as unknown as CanvasRenderingContext2D;
+
+    expect(drawSeamlessPseudographic(ctx, glyph, 10.4, 20, { width: 7.2, height }, 20)).toBe(true);
+
+    expect(fillRect).toHaveBeenCalledExactlyOnceWith(10, y, 8, blockHeight);
+    expect(fillText).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { glyph: '▌', width: 6, x: 10, blockWidth: 3 },
+    { glyph: '▐', width: 6, x: 13, blockWidth: 3 },
+    { glyph: '▌', width: 5, x: 10, blockWidth: 2 },
+    { glyph: '▐', width: 5, x: 12, blockWidth: 3 },
+  ])('fills the $glyph half across its cell at width $width', ({ glyph, width, x, blockWidth }) => {
+    const fillRect = vi.fn(); const fillText = vi.fn();
+    const ctx = { fillRect, fillText } as unknown as CanvasRenderingContext2D;
+
+    expect(drawSeamlessPseudographic(ctx, glyph, 10, 20, { width, height: 7.2 }, 20)).toBe(true);
+
+    expect(fillRect).toHaveBeenCalledExactlyOnceWith(x, 20, blockWidth, 8);
+    expect(fillText).not.toHaveBeenCalled();
+  });
+
+  it('keeps half-blocks flush with each other and solid blocks at odd cell corners', () => {
+    const fillRect = vi.fn(); const ctx = { fillRect } as unknown as CanvasRenderingContext2D;
+
+    drawSeamlessPseudographic(ctx, '▐', 0, 0, { width: 5, height: 5 }, 0);
+    drawSeamlessPseudographic(ctx, '▌', 5, 0, { width: 5, height: 5 }, 0);
+    drawSeamlessPseudographic(ctx, '▄', 0, 5, { width: 5, height: 5 }, 5);
+    drawSeamlessPseudographic(ctx, '▀', 0, 10, { width: 5, height: 5 }, 10);
+    drawSeamlessPseudographic(ctx, '█', 5, 10, { width: 5, height: 5 }, 10);
+
+    expect(fillRect.mock.calls).toEqual([
+      [2, 0, 3, 5], [5, 0, 2, 5], [0, 7, 5, 3], [0, 10, 5, 2], [5, 10, 5, 5],
+    ]);
+    expect(fillRect.mock.calls[0][0] + fillRect.mock.calls[0][2]).toBe(fillRect.mock.calls[1][0]);
+    expect(fillRect.mock.calls[2][1] + fillRect.mock.calls[2][3]).toBe(fillRect.mock.calls[3][1]);
+    expect(fillRect.mock.calls[3][0] + fillRect.mock.calls[3][2]).toBe(fillRect.mock.calls[4][0]);
+  });
+
   it('preserves native dash cadence, diagonals and unsupported characters', () => {
     const fillRect = vi.fn();
     const fillText = vi.fn(); const translate = vi.fn(); const scale = vi.fn(); const save = vi.fn(); const restore = vi.fn();
