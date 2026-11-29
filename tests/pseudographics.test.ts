@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { drawSeamlessPseudographic } from '../src/terminal/pseudographics.js';
+import { clearPseudographicCache, drawSeamlessPseudographic } from '../src/terminal/pseudographics.js';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -65,6 +65,48 @@ describe('seamless pseudographics', () => {
     expect(covers(17, 26)).toBe(true);
     expect(covers(16, 27)).toBe(false);
     expect(covers(13, 31)).toBe(true);
+  });
+
+  it.each([
+    { glyph: '╨', horizontal: '─', vertical: '║', hRows: [6], vColumns: [2, 5] },
+    { glyph: '╔', horizontal: '═', vertical: '║', hRows: [5, 6], vColumns: [2, 5] },
+  ])('matches the mixed-stroke edge references for $glyph', ({ glyph, horizontal, vertical, hRows, vColumns }) => {
+    clearPseudographicCache();
+    const width = 8; const height = 12;
+    const bitmap = (segments: Array<{ points: Array<[number, number]>; alpha: number }>) => {
+      const data = new Uint8ClampedArray(width * height * 4);
+      for (const { points, alpha } of segments) for (const [x, y] of points) data[(y * width + x) * 4 + 3] = alpha;
+      return data;
+    };
+    const line = (rows: number[]) => rows.flatMap((y) => Array.from({ length: width }, (_, x) => [x, y] as [number, number]));
+    const stem = (columns: number[], from = 0, to = height - 1) => Array.from({ length: to - from + 1 }, (_, offset) => columns.map((x) => [x, from + offset] as [number, number])).flat();
+    const masks: Record<string, Uint8ClampedArray> = {
+      '╨': bitmap([{ points: line([6]).filter(([x]) => x >= 2 && x <= 5), alpha: 255 }, { points: stem([2, 5], 2, 6), alpha: 192 }]),
+      '╔': bitmap([{ points: line([5, 6]).filter(([x]) => x >= 2), alpha: 192 }, { points: stem([2, 5], 5), alpha: 192 }]),
+      '─': bitmap([{ points: line([6]), alpha: 255 }]), '═': bitmap([{ points: line([5, 6]), alpha: 192 }]),
+      '│': bitmap([{ points: stem([3]), alpha: 255 }]), '║': bitmap([{ points: stem([2, 5]), alpha: 192 }]),
+    };
+    let sampled = '';
+    const sample = { font: '', textAlign: '', textBaseline: '', fillStyle: '', fillText: vi.fn((chars: string) => { sampled = chars; }), getImageData: () => ({ data: masks[sampled] }) };
+    vi.spyOn(document, 'createElement').mockReturnValue({ width: 0, height: 0, getContext: () => sample } as unknown as HTMLCanvasElement);
+    const alphas: number[] = []; const ctx = { font: '16px test', fillStyle: '#fff', globalAlpha: 1, measureText: () => ({ width }), fillRect: vi.fn(() => alphas.push(ctx.globalAlpha)) } as unknown as CanvasRenderingContext2D;
+
+    expect(drawSeamlessPseudographic(ctx, glyph, 10, 20, { width, height }, 20)).toBe(true);
+
+    expect(sample.fillText).toHaveBeenCalledWith(horizontal, expect.any(Number), expect.any(Number));
+    expect(sample.fillText).toHaveBeenCalledWith(vertical, expect.any(Number), expect.any(Number));
+    const covers = (x: number, y: number) => ctx.fillRect.mock.calls.some(([left, top, w, h]) => x >= left && x < left + w && y >= top && y < top + h);
+    for (const y of hRows) {
+      expect(covers(17, 20 + y)).toBe(true);
+      if (glyph === '╨') expect(covers(10, 20 + y)).toBe(true);
+    }
+    for (const y of Array.from({ length: height }, (_, value) => value).filter((value) => !hRows.includes(value))) {
+      expect(covers(17, 20 + y)).toBe(false);
+      if (glyph === '╨') expect(covers(10, 20 + y)).toBe(false);
+    }
+    for (const x of vColumns) expect(covers(10 + x, glyph === '╨' ? 20 : 31)).toBe(true);
+    expect(covers(13, glyph === '╨' ? 20 : 31)).toBe(false);
+    expect(alphas).toContain(192 / 255);
   });
 
   it('preserves native dash cadence, diagonals and unsupported characters', () => {

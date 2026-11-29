@@ -8,7 +8,6 @@ const CACHE_LIMIT = 512;
 const BOX_DRAWING = /^[\u2500-\u2570\u2574-\u257f]$/;
 const SHADE = /^[▓▒░]$/;
 const DASHED_HORIZONTAL = /^[\u2504\u2505\u2508\u2509\u254c\u254d]$/;
-const ROUNDED_CORNERS = new Set(['╭', '╮', '╯', '╰']);
 const LEFT = 1; const RIGHT = 2; const UP = 4; const DOWN = 8;
 const directions = new Map<string, number>();
 function directionRange(start: number, end: number, arms: number): void { for (let code = start; code <= end; code++) directions.set(String.fromCodePoint(code), arms); }
@@ -57,6 +56,14 @@ function fontAdvance(ctx: CanvasRenderingContext2D, chars: string): number | nul
   return advance;
 }
 
+function edgeReferences(chars: string): { horizontal: string; vertical: string } | null {
+  if (chars === '╭' || chars === '╮' || chars === '╯' || chars === '╰') return { horizontal: '─', vertical: '│' };
+  const code = chars.codePointAt(0);
+  if (code === undefined || code < 0x2552 || code > 0x256c) return null;
+  const variant = (code - 0x2552) % 3;
+  return { horizontal: variant === 1 ? '─' : '═', vertical: variant === 0 ? '│' : '║' };
+}
+
 function runs(ctx: CanvasRenderingContext2D, chars: string, x: number, cell: { width: number; height: number }): RasterRun[] | null {
   const width = Math.max(1, Math.ceil(cell.width)); const height = Math.max(1, Math.ceil(cell.height));
   const cacheKey = `extended:${ctx.font}:${chars}:${width}:${height}:${(x - Math.floor(x)).toFixed(3)}`;
@@ -65,15 +72,16 @@ function runs(ctx: CanvasRenderingContext2D, chars: string, x: number, cell: { w
   if (!data) return null;
   const extended = data.slice();
   const arms = directions.get(chars); if (!arms) return null;
-  let roundedHorizontal: Uint8Array | null = null; let roundedVertical: Uint8Array | null = null;
-  if (ROUNDED_CORNERS.has(chars)) {
-    const horizontal = raster(ctx, '─', x, cell); const vertical = raster(ctx, '│', x, cell); const advance = fontAdvance(ctx, '─');
+  let horizontalReference: Uint8Array | null = null; let verticalReference: Uint8Array | null = null;
+  const references = edgeReferences(chars);
+  if (references) {
+    const horizontal = raster(ctx, references.horizontal, x, cell); const vertical = raster(ctx, references.vertical, x, cell); const advance = fontAdvance(ctx, references.horizontal);
     if (!horizontal || !vertical || advance === null) return null;
     const phase = x - Math.floor(x); const center = Math.min(width - 1, Math.max(0, Math.floor(phase + Math.min(advance, width - phase) / 2)));
-    const midRow = Math.floor(height / 2); roundedHorizontal = new Uint8Array(height); roundedVertical = new Uint8Array(width);
-    for (let py = 0; py < height; py++) roundedHorizontal[py] = horizontal[py * width + center];
-    for (let px = 0; px < width; px++) roundedVertical[px] = vertical[midRow * width + px];
-    if (!roundedHorizontal.some(Boolean) || !roundedVertical.some(Boolean)) return null;
+    const midRow = Math.floor(height / 2); horizontalReference = new Uint8Array(height); verticalReference = new Uint8Array(width);
+    for (let py = 0; py < height; py++) horizontalReference[py] = horizontal[py * width + center];
+    for (let px = 0; px < width; px++) verticalReference[px] = vertical[midRow * width + px];
+    if (!horizontalReference.some(Boolean) || !verticalReference.some(Boolean)) return null;
   }
 
   const continuousHorizontal = chars === '─' || chars === '━' || chars === '═';
@@ -113,7 +121,7 @@ function runs(ctx: CanvasRenderingContext2D, chars: string, x: number, cell: { w
     return sampled;
   };
   const extensionArms = continuousHorizontal ? 0 : arms;
-  if (((extensionArms & LEFT) && !extendX(false, roundedHorizontal ?? undefined)) || ((extensionArms & RIGHT) && !extendX(true, roundedHorizontal ?? undefined)) || ((extensionArms & UP) && !extendY(false, roundedVertical ?? undefined)) || ((extensionArms & DOWN) && !extendY(true, roundedVertical ?? undefined))) {
+  if (((extensionArms & LEFT) && !extendX(false, horizontalReference ?? undefined)) || ((extensionArms & RIGHT) && !extendX(true, horizontalReference ?? undefined)) || ((extensionArms & UP) && !extendY(false, verticalReference ?? undefined)) || ((extensionArms & DOWN) && !extendY(true, verticalReference ?? undefined))) {
     if (extendedCache.size >= CACHE_LIMIT) extendedCache.delete(extendedCache.keys().next().value!);
     extendedCache.set(cacheKey, null); return null;
   }

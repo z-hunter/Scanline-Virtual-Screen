@@ -6,7 +6,6 @@ const CACHE_LIMIT = 512;
 const BOX_DRAWING = /^[\u2500-\u2570\u2574-\u257f]$/;
 const SHADE = /^[▓▒░]$/;
 const DASHED_HORIZONTAL = /^[\u2504\u2505\u2508\u2509\u254c\u254d]$/;
-const ROUNDED_CORNERS = new Set(['╭', '╮', '╯', '╰']);
 const LEFT = 1;
 const RIGHT = 2;
 const UP = 4;
@@ -106,6 +105,15 @@ function fontAdvance(ctx, chars) {
     }
     return advance;
 }
+function edgeReferences(chars) {
+    if (chars === '╭' || chars === '╮' || chars === '╯' || chars === '╰')
+        return { horizontal: '─', vertical: '│' };
+    const code = chars.codePointAt(0);
+    if (code === undefined || code < 0x2552 || code > 0x256c)
+        return null;
+    const variant = (code - 0x2552) % 3;
+    return { horizontal: variant === 1 ? '─' : '═', vertical: variant === 0 ? '│' : '║' };
+}
 function runs(ctx, chars, x, cell) {
     const width = Math.max(1, Math.ceil(cell.width));
     const height = Math.max(1, Math.ceil(cell.height));
@@ -119,24 +127,25 @@ function runs(ctx, chars, x, cell) {
     const arms = directions.get(chars);
     if (!arms)
         return null;
-    let roundedHorizontal = null;
-    let roundedVertical = null;
-    if (ROUNDED_CORNERS.has(chars)) {
-        const horizontal = raster(ctx, '─', x, cell);
-        const vertical = raster(ctx, '│', x, cell);
-        const advance = fontAdvance(ctx, '─');
+    let horizontalReference = null;
+    let verticalReference = null;
+    const references = edgeReferences(chars);
+    if (references) {
+        const horizontal = raster(ctx, references.horizontal, x, cell);
+        const vertical = raster(ctx, references.vertical, x, cell);
+        const advance = fontAdvance(ctx, references.horizontal);
         if (!horizontal || !vertical || advance === null)
             return null;
         const phase = x - Math.floor(x);
         const center = Math.min(width - 1, Math.max(0, Math.floor(phase + Math.min(advance, width - phase) / 2)));
         const midRow = Math.floor(height / 2);
-        roundedHorizontal = new Uint8Array(height);
-        roundedVertical = new Uint8Array(width);
+        horizontalReference = new Uint8Array(height);
+        verticalReference = new Uint8Array(width);
         for (let py = 0; py < height; py++)
-            roundedHorizontal[py] = horizontal[py * width + center];
+            horizontalReference[py] = horizontal[py * width + center];
         for (let px = 0; px < width; px++)
-            roundedVertical[px] = vertical[midRow * width + px];
-        if (!roundedHorizontal.some(Boolean) || !roundedVertical.some(Boolean))
+            verticalReference[px] = vertical[midRow * width + px];
+        if (!horizontalReference.some(Boolean) || !verticalReference.some(Boolean))
             return null;
     }
     const continuousHorizontal = chars === '─' || chars === '━' || chars === '═';
@@ -201,7 +210,7 @@ function runs(ctx, chars, x, cell) {
         return sampled;
     };
     const extensionArms = continuousHorizontal ? 0 : arms;
-    if (((extensionArms & LEFT) && !extendX(false, roundedHorizontal ?? undefined)) || ((extensionArms & RIGHT) && !extendX(true, roundedHorizontal ?? undefined)) || ((extensionArms & UP) && !extendY(false, roundedVertical ?? undefined)) || ((extensionArms & DOWN) && !extendY(true, roundedVertical ?? undefined))) {
+    if (((extensionArms & LEFT) && !extendX(false, horizontalReference ?? undefined)) || ((extensionArms & RIGHT) && !extendX(true, horizontalReference ?? undefined)) || ((extensionArms & UP) && !extendY(false, verticalReference ?? undefined)) || ((extensionArms & DOWN) && !extendY(true, verticalReference ?? undefined))) {
         if (extendedCache.size >= CACHE_LIMIT)
             extendedCache.delete(extendedCache.keys().next().value);
         extendedCache.set(cacheKey, null);
