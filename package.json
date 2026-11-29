@@ -1,6 +1,6 @@
 {
   "name": "scanline-virtual-screen",
-  "version": "2.2.3",
+  "version": "2.2.4",
   "private": true,
   "license": "PolyForm-Noncommercial-1.0.0",
   "repository": {
@@ -12,7 +12,13 @@
   },
   "homepage": "https://github.com/z-hunter/Scanline-Virtual-Screen#readme",
   "type": "module",
-  "files": ["dist", "src/presets", "docs", "README.md", "LICENSE"],
+  "files": [
+    "dist",
+    "src/presets",
+    "docs",
+    "README.md",
+    "LICENSE"
+  ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json && node -e \"const fs=require('fs');fs.mkdirSync('dist/react',{recursive:true});fs.copyFileSync('src/react/styles.css','dist/react/styles.css');fs.cpSync('src/react/icons','dist/react/icons',{recursive:true})\"",
     "prepare": "npm run build",
@@ -20,9 +26,18 @@
     "lint": "eslint ."
   },
   "exports": {
-    "./core": { "types": "./dist/core/index.d.ts", "import": "./dist/core/index.js" },
-    "./terminal": { "types": "./dist/terminal/index.d.ts", "import": "./dist/terminal/index.js" },
-    "./react": { "types": "./dist/react/index.d.ts", "import": "./dist/react/index.js" },
+    "./core": {
+      "types": "./dist/core/index.d.ts",
+      "import": "./dist/core/index.js"
+    },
+    "./terminal": {
+      "types": "./dist/terminal/index.d.ts",
+      "import": "./dist/terminal/index.js"
+    },
+    "./react": {
+      "types": "./dist/react/index.d.ts",
+      "import": "./dist/react/index.js"
+    },
     "./react/styles.css": "./dist/react/styles.css",
     "./presets/*": "./src/presets/*"
   },
@@ -31,8 +46,12 @@
     "react": "^19.0.0"
   },
   "peerDependenciesMeta": {
-    "@xterm/xterm": { "optional": true },
-    "react": { "optional": true }
+    "@xterm/xterm": {
+      "optional": true
+    },
+    "react": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@xterm/xterm": "6.0.0",

@@ -49,6 +49,7 @@ export const SETTING_HELP: Readonly<Record<string, string>> = {
   'Bezel thickness': 'Set the thickness of the simulated monitor frame.',
   'Bezel highlight': 'Set the brightness of highlights along the monitor frame.',
   'Monitor frame': 'Show the simulated physical monitor frame around the screen.',
+  'Seamless pseudographics': 'Redraws pseudographic characters to remove gaps in frames and drawings. This may change how those characters look.',
   'Smooth terminal scrolling': 'Animate normal terminal scrollback instead of jumping between rows.',
   'Heuristic TUI scrolling': 'Detect and smoothly animate scrolling regions used by terminal applications.',
 };
