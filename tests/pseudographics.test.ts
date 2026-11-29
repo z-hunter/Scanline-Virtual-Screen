@@ -109,6 +109,60 @@ describe('seamless pseudographics', () => {
     expect(alphas).toContain(192 / 255);
   });
 
+  it('preserves the native double-stem lane at the former left-arm cutoff', () => {
+    clearPseudographicCache();
+    const width = 10; const height = 12;
+    const bitmap = (points: Array<[number, number]>) => {
+      const data = new Uint8ClampedArray(width * height * 4);
+      for (const [x, y] of points) data[(y * width + x) * 4 + 3] = 255;
+      return data;
+    };
+    const line = (y: number, from = 0, to = width - 1) => Array.from({ length: to - from + 1 }, (_, i) => [from + i, y] as [number, number]);
+    const stem = (columns: number[], from = 0, to = height - 1) => Array.from({ length: to - from + 1 }, (_, i) => columns.map((x) => [x, from + i] as [number, number])).flat();
+    const masks: Record<string, Uint8ClampedArray> = {
+      '╨': bitmap([...stem([2, 6], 0, 8), ...line(8, 2, 7)]),
+      '─': bitmap(line(8)), '║': bitmap(stem([2, 6])),
+    };
+    let sampled = '';
+    const sample = { font: '', textAlign: '', textBaseline: '', fillStyle: '', fillText: vi.fn((chars: string) => { sampled = chars; }), getImageData: () => ({ data: masks[sampled] }) };
+    vi.spyOn(document, 'createElement').mockReturnValue({ width: 0, height: 0, getContext: () => sample } as unknown as HTMLCanvasElement);
+    const fillRect = vi.fn(); const ctx = { font: '16px test', fillStyle: '#fff', globalAlpha: 1, measureText: () => ({ width }), fillRect } as unknown as CanvasRenderingContext2D;
+
+    expect(drawSeamlessPseudographic(ctx, '╨', 10, 20, { width, height }, 20)).toBe(true);
+
+    const covers = (x: number, y: number) => fillRect.mock.calls.some(([left, top, w, h]) => x >= left && x < left + w && y >= top && y < top + h);
+    for (const y of [23, 25, 27]) expect(covers(12, y)).toBe(true);
+    expect(covers(10, 25)).toBe(false);
+    expect(covers(19, 28)).toBe(true);
+  });
+
+  it('extends a wide right-corner left arm up to, but not across, its double joint', () => {
+    clearPseudographicCache();
+    const width = 16; const height = 12;
+    const bitmap = (points: Array<[number, number]>) => {
+      const data = new Uint8ClampedArray(width * height * 4);
+      for (const [x, y] of points) data[(y * width + x) * 4 + 3] = 255;
+      return data;
+    };
+    const rails = (rows: number[]) => rows.flatMap((y) => Array.from({ length: width }, (_, x) => [x, y] as [number, number]));
+    const stem = (columns: number[]) => Array.from({ length: height - 5 }, (_, i) => columns.map((x) => [x, i + 5] as [number, number])).flat();
+    const masks: Record<string, Uint8ClampedArray> = {
+      '╗': bitmap([...rails([5, 7]).map(([x, y]) => [x, y] as [number, number]).filter(([x]) => x <= 9), ...stem([6, 9])]),
+      '═': bitmap(rails([5, 7])), '║': bitmap(Array.from({ length: height }, (_, y) => [[6, y] as [number, number], [9, y] as [number, number]]).flat()),
+    };
+    let sampled = '';
+    const sample = { font: '', textAlign: '', textBaseline: '', fillStyle: '', fillText: vi.fn((chars: string) => { sampled = chars; }), getImageData: () => ({ data: masks[sampled] }) };
+    vi.spyOn(document, 'createElement').mockReturnValue({ width: 0, height: 0, getContext: () => sample } as unknown as HTMLCanvasElement);
+    const fillRect = vi.fn(); const ctx = { font: '16px test', fillStyle: '#fff', globalAlpha: 1, measureText: () => ({ width }), fillRect } as unknown as CanvasRenderingContext2D;
+
+    expect(drawSeamlessPseudographic(ctx, '╗', 0, 0, { width, height }, 0)).toBe(true);
+
+    const covers = (x: number, y: number) => fillRect.mock.calls.some(([left, top, w, h]) => x >= left && x < left + w && y >= top && y < top + h);
+    for (const y of [5, 7]) { expect(covers(0, y)).toBe(true); expect(covers(5, y)).toBe(true); }
+    for (const x of [6, 9]) expect(covers(x, 11)).toBe(true);
+    expect(covers(8, 11)).toBe(false);
+  });
+
   it('preserves native dash cadence, diagonals and unsupported characters', () => {
     const fillRect = vi.fn();
     const fillText = vi.fn(); const translate = vi.fn(); const scale = vi.fn(); const save = vi.fn(); const restore = vi.fn();

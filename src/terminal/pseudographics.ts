@@ -64,6 +64,13 @@ function edgeReferences(chars: string): { horizontal: string; vertical: string }
   return { horizontal: variant === 1 ? '─' : '═', vertical: variant === 0 ? '│' : '║' };
 }
 
+function inkBounds(profile: Uint8Array): [number, number] | null {
+  let first = 0; while (first < profile.length && !profile[first]) first++;
+  if (first === profile.length) return null;
+  let last = profile.length - 1; while (!profile[last]) last--;
+  return [first, last];
+}
+
 function runs(ctx: CanvasRenderingContext2D, chars: string, x: number, cell: { width: number; height: number }): RasterRun[] | null {
   const width = Math.max(1, Math.ceil(cell.width)); const height = Math.max(1, Math.ceil(cell.height));
   const cacheKey = `extended:${ctx.font}:${chars}:${width}:${height}:${(x - Math.floor(x)).toFixed(3)}`;
@@ -73,6 +80,9 @@ function runs(ctx: CanvasRenderingContext2D, chars: string, x: number, cell: { w
   const extended = data.slice();
   const arms = directions.get(chars); if (!arms) return null;
   let horizontalReference: Uint8Array | null = null; let verticalReference: Uint8Array | null = null;
+  const code = chars.codePointAt(0);
+  const preserveJointEnvelope = code !== undefined && code >= 0x2552 && code <= 0x256c;
+  let horizontalJointBounds: [number, number] | null = null; let verticalJointBounds: [number, number] | null = null;
   const references = edgeReferences(chars);
   if (references) {
     const horizontal = raster(ctx, references.horizontal, x, cell); const vertical = raster(ctx, references.vertical, x, cell); const advance = fontAdvance(ctx, references.horizontal);
@@ -82,6 +92,12 @@ function runs(ctx: CanvasRenderingContext2D, chars: string, x: number, cell: { w
     for (let py = 0; py < height; py++) horizontalReference[py] = horizontal[py * width + center];
     for (let px = 0; px < width; px++) verticalReference[px] = vertical[midRow * width + px];
     if (!horizontalReference.some(Boolean) || !verticalReference.some(Boolean)) return null;
+    if (preserveJointEnvelope) {
+      // Keep the copied arm outside the crossing rail so it cannot erase its antialiased edge lane.
+      horizontalJointBounds = inkBounds(verticalReference);
+      verticalJointBounds = inkBounds(horizontalReference);
+      if (!horizontalJointBounds || !verticalJointBounds) return null;
+    }
   }
 
   const continuousHorizontal = chars === '─' || chars === '━' || chars === '═';
@@ -98,7 +114,13 @@ function runs(ctx: CanvasRenderingContext2D, chars: string, x: number, cell: { w
     if (inner === outer) { const point = positive ? size - 1 - inner : inner; return [point, point]; }
     return positive ? [size - 1 - outer, size - 1 - inner] : [inner, outer];
   };
-  const extendX = (right: boolean, reference?: Uint8Array) => {
+  const extendX = (right: boolean, reference?: Uint8Array, jointBounds?: [number, number] | null) => {
+    if (reference && jointBounds) {
+      const start = right ? jointBounds[1] + 1 : 0; const end = right ? width : jointBounds[0];
+      if (start >= end) return true;
+      for (let y = 0; y < height; y++) for (let px = start; px < end; px++) extended[y * width + px] = reference[y];
+      return true;
+    }
     const sample = probes(width, right); if (!sample) return false;
     const [first, second] = sample; const edge = right ? second : first; let sampled = false;
     for (let y = 0; y < height; y++) {
@@ -109,7 +131,13 @@ function runs(ctx: CanvasRenderingContext2D, chars: string, x: number, cell: { w
     }
     return sampled;
   };
-  const extendY = (bottom: boolean, reference?: Uint8Array) => {
+  const extendY = (bottom: boolean, reference?: Uint8Array, jointBounds?: [number, number] | null) => {
+    if (reference && jointBounds) {
+      const start = bottom ? jointBounds[1] + 1 : 0; const end = bottom ? height : jointBounds[0];
+      if (start >= end) return true;
+      for (let py = start; py < end; py++) for (let px = 0; px < width; px++) extended[py * width + px] = reference[px];
+      return true;
+    }
     const sample = probes(height, bottom); if (!sample) return false;
     const [first, second] = sample; const edge = bottom ? second : first; let sampled = false;
     for (let px = 0; px < width; px++) {
@@ -121,7 +149,7 @@ function runs(ctx: CanvasRenderingContext2D, chars: string, x: number, cell: { w
     return sampled;
   };
   const extensionArms = continuousHorizontal ? 0 : arms;
-  if (((extensionArms & LEFT) && !extendX(false, horizontalReference ?? undefined)) || ((extensionArms & RIGHT) && !extendX(true, horizontalReference ?? undefined)) || ((extensionArms & UP) && !extendY(false, verticalReference ?? undefined)) || ((extensionArms & DOWN) && !extendY(true, verticalReference ?? undefined))) {
+  if (((extensionArms & LEFT) && !extendX(false, horizontalReference ?? undefined, horizontalJointBounds)) || ((extensionArms & RIGHT) && !extendX(true, horizontalReference ?? undefined, horizontalJointBounds)) || ((extensionArms & UP) && !extendY(false, verticalReference ?? undefined, verticalJointBounds)) || ((extensionArms & DOWN) && !extendY(true, verticalReference ?? undefined, verticalJointBounds))) {
     if (extendedCache.size >= CACHE_LIMIT) extendedCache.delete(extendedCache.keys().next().value!);
     extendedCache.set(cacheKey, null); return null;
   }
