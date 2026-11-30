@@ -48,7 +48,7 @@ const profiles: TerminalColorProfile[] = [
   },
   {
     id: 'solarized-dark', label: 'Solarized Dark', foreground: '#839496', background: '#002b36',
-    colors: ['#073642', '#dc322f', '#859900', '#b58900', '#268bd2', '#d33682', '#2aa198', '#eee8d5', '#002b36', '#cb4b16', '#586e75', '#657b83', '#839496', '#6c71c4', '#93a1a1', '#fdf6e3'],
+    colors: ['#073642', '#dc322f', '#859900', '#b58900', '#2287d0', '#d33682', '#2aa198', '#eee8d5', '#002b36', '#cb4b16', '#586e75', '#657b83', '#839496', '#6c71c4', '#93a1a1', '#fdf6e3'],
   },
   {
     id: 'ibm-3279', label: 'IBM 3279', foreground: '#00ff00', background: '#000000',
@@ -68,7 +68,7 @@ const profiles: TerminalColorProfile[] = [
   },
   {
     id: 'chalkbox', label: 'Chalkbox', foreground: '#abb2bf', background: '#15141b',
-    colors: ['#0a1118', '#99292d', '#1f6a31', '#9e7000', '#00438f', '#5b1d82', '#00859a', '#c8d2d8', '#465663', '#e86763', '#43b357', '#e2b22c', '#47a0ff', '#ab63d1', '#1fc4da', '#f1e4c9'],
+    colors: ['#0a1118', '#99292d', '#1f6a31', '#9e7000', '#00438f', '#5b1d82', '#00859a', '#c5cfd5', '#465663', '#e86763', '#43b357', '#e2b22c', '#47a0ff', '#ab63d1', '#1fc4da', '#f1e4c9'],
   },
   {
     id: 'inverted', label: 'Inverted', foreground: '#38434d', background: '#e8dfcf',
